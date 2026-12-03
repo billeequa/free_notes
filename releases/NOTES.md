@@ -1,7 +1,7 @@
-# JNotes 1.10.0
+# JNotes 1.11.0
 
-- ChatGPT can read the creation time of active Personal tasks and the last completion time of repeating tasks.
-- Authorize ChatGPT to create tasks and check them off. Android or the unlocked Personal website applies changes during sync.
-- Completed repeating tasks keep their recurring badge in Android and on the web.
+- Enable ChatGPT access to Personal note titles and new note creation in the Personal website’s settings.
+- Approve **Read only** or **Read + write (append only)** for a specific note. Choose one use or one hour, and end access from JNotes.
+- Android Web Sync can process approved reads and encrypted note writes. Work and journal access are outside the integration.
 
-Install `jnotes-36.apk` over your existing installation to keep your notes, tasks, folders, and reading positions.
+Install the signed jnotes-37.apk over your existing installation to keep your notes, tasks, folders, and reading positions.

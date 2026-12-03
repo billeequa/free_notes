@@ -17,6 +17,7 @@ import { WorkspaceGlyph } from "./WorkspaceGlyph";
 import { resolveWorkspace, workspaceDestination } from "./workspace";
 import { completedTaskFolders } from "./todoArchive";
 import { ChatGptConsent, ChatGptSettings } from "./ChatGptAccess";
+import { ChatGptNoteAccess } from "./ChatGptNotes";
 import { chatGptAuthorization, chatGptAvailable } from "./chatgptTodo";
 const themes = {
   light: "Paper", light_2: "Sunshine", light_3: "Sage",
@@ -42,6 +43,7 @@ function App() {
     document.querySelector<HTMLMetaElement>('meta[name="jnotes-workspace"]')?.content === "work");
   const workMode = workspace === "work";
   const authorizingChatGpt = !workMode && window.location.pathname.replace(/\/$/, "") === "/chatgpt/authorize";
+  const reviewingNoteAccess = !workMode && window.location.pathname.replace(/\/$/, "") === "/chatgpt/note-access";
   const [chatGptRequest] = useState(() => authorizingChatGpt
     ? chatGptAuthorization(new URLSearchParams(window.location.search)) : null);
   const [workEnabled, setWorkEnabled] = useState(() => {
@@ -581,7 +583,7 @@ function App() {
         </div>
         <section className="login-card">
           <p className="eyebrow">{workMode ? "WORK · NOTES AND TO-DO" : "YOUR WORDS. YOUR SPACE."}</p>
-          <h1>{authorizingChatGpt && mode === "login" ? "Sign in to connect ChatGPT" : titles[mode]}</h1>
+          <h1>{mode === "login" && reviewingNoteAccess ? "Sign in to review note access" : authorizingChatGpt && mode === "login" ? "Sign in to connect ChatGPT" : titles[mode]}</h1>
           <p className="muted" role="status" aria-live="polite">
             {message}
           </p>
@@ -753,6 +755,7 @@ function App() {
       </main>
     );
   }
+  if (reviewingNoteAccess && chatGptAvailable(cloud!)) return <ChatGptNoteAccess cloud={cloud!} />;
   if (authorizingChatGpt)
     return <ChatGptConsent cloud={cloud!} request={chatGptAvailable(cloud!) ? chatGptRequest : null} />;
   return (

@@ -3,6 +3,7 @@ import { completeRepeatingTask } from "../../protocol/repeat";
 import { assertCloudIdentity, mergeTask } from "../../protocol/merge";
 import { emailSendError } from "./authReturn";
 import { refreshChatGpt } from "./chatgptTodo";
+import { refreshChatGptNotes } from "./chatgptNotes";
 import {
   b64,
   checkBootstrap,
@@ -518,8 +519,10 @@ export class Cloud {
       p_epoch: this.vault.epoch,
       p_cursor: this.cursor,
     });
-    if (updateChatGpt && generation === this.generation)
+    if (updateChatGpt && generation === this.generation) {
       await refreshChatGpt(this).catch(() => { /* A failed integration must not interrupt notebook sync. */ });
+      if (generation === this.generation) await refreshChatGptNotes(this).catch(() => {});
+    }
   }
   async completeTask(base: Entry): Promise<Entry | null> {
     const current = this.entries.get(base.payload.id) ?? base;
