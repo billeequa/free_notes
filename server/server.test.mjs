@@ -169,3 +169,10 @@ test("ChatGPT Pages proxy preserves auth and never follows upstream redirects", 
   assert.equal(response.headers.has("location"), false);
   assert.equal(fetch.mock.callCount(), 1);
 });
+
+test("Pages sends note APIs through the proxy and renders the approval link with the app", async () => {
+  const config = JSON.parse(await readFile(new URL("../web/public/_routes.json", import.meta.url), "utf8"));
+  assert.ok(config.include.includes("/chatgpt/notes"));
+  assert.ok(config.include.includes("/chatgpt/note-card"));
+  assert.ok(!config.include.includes("/chatgpt/note-access"));
+});

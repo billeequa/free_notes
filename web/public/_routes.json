@@ -9,7 +9,9 @@
     "/chatgpt/approve",
     "/chatgpt/replace",
     "/chatgpt/revoke",
-    "/chatgpt/pending"
+    "/chatgpt/pending",
+    "/chatgpt/notes",
+    "/chatgpt/note-card"
   ],
   "exclude": []
 }
