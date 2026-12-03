@@ -416,8 +416,11 @@ const complete = await callAction("complete_personal_todo", { taskId: id });
 assert.equal(complete.status, "queued");
 assert.equal((await callAction("complete_personal_todo", { taskId: id })).actionId, complete.actionId);
 
+await db.exec("reset role");
+await db.query("update jnotes_private.chatgpt_task_action set requested_at=now()-interval '2 days' where id=$1", [create.actionId]);
 await as("authenticated", owner, session);
 const writeStatus = await scalar("select chatgpt_todo_status() as v");
+assert.equal(writeStatus.hasPending, true);
 const pending = await post("/chatgpt/pending", ownerBearer, { grant: writeStatus.grant });
 assert.deepEqual(
   ((await pending.json()).action as { title: string }).title,
@@ -446,10 +449,24 @@ const nextRecord = { id: crypto.randomUUID(), revision: 0, envelope };
 assert.equal((await apply(complete.actionId, 28, [parent, nextRecord])).status, "applied");
 assert.equal((await scalar("select get_vault() as v")).high_water, 30);
 assert.equal((await callAction("get_personal_todo_action", { actionId: complete.actionId })).status, "applied");
+await as("authenticated", owner, session);
+const updateSnapshot = await post("/chatgpt/replace", ownerBearer, {
+  projectionVersion: 2, grant: writeStatus.grant, epoch: restoredPersonalEpoch, cursor: 30,
+  tasks: [{ id, revision: 28, title: "Reopened example", flags: [], repeating: false,
+    createdAt: "2026-11-25T10:00:00Z", lastCompletedAt: null }],
+});
+assert.equal(updateSnapshot.status, 200);
+const staleCompletion = await callAction("complete_personal_todo", { taskId: id });
+await as("authenticated", owner, session);
+assert.equal((await scalar("select commit_operation($1,30,$2,$3,$4,28,$5,false) as v", [
+  restoredPersonalEpoch, crypto.randomUUID(), device, id, envelope,
+])).seq, 31);
+assert.equal((await apply(staleCompletion.actionId, 31, [{ id, revision: 29, envelope }])).status, "skipped");
+assert.equal((await scalar("select get_vault() as v")).high_water, 31);
 const dropped = await callAction("create_personal_todo", { ...createArgs, requestId: crypto.randomUUID() });
 await post("/chatgpt/revoke", ownerBearer, {});
 await as("authenticated", owner, session);
-assert.equal((await apply(dropped.actionId, 30, [])).status, "revoked");
-assert.equal((await scalar("select get_vault() as v")).high_water, 30);
+assert.equal((await apply(dropped.actionId, 31, [])).status, "revoked");
+assert.equal((await scalar("select get_vault() as v")).high_water, 31);
 console.log("PASS: Creation timestamps, historical repeat time, write scope, encrypted queue, idempotent creation, atomic recurring completion and revocation.");
 await db.close();

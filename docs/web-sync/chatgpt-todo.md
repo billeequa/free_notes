@@ -6,7 +6,7 @@
 
 The connector lists active Personal task titles, flags, creation times and repeat status. It includes the last completion time when a repeating task has a previous occurrence. Task descriptions, notes, journals, completed task details, and the Work workspace remain private to JNotes.
 
-A create or complete request is queued. An updated Android app with Web Sync enabled, or the unlocked Personal website, applies it during normal sync. Android schedules sync on launch, after local edits, on returning to the app if it last synced more than a minute ago, and periodically when Android allows background work. The action ID lets ChatGPT check whether JNotes has applied the request. To apply a queued action sooner, sync on Android or use **Refresh shared tasks** in Personal web Settings.
+A create or complete request stays queued while the connection is authorized. If a task changes before a queued completion is applied, JNotes skips that request so you can confirm against the current task. An updated Android app with Web Sync enabled, or the unlocked Personal website, applies it during normal sync. Android schedules sync on launch, after local edits, on returning to the app if it last synced more than a minute ago, and periodically when Android allows background work. The action ID lets ChatGPT check whether JNotes has applied the request. To apply a queued action sooner, sync on Android or use **Refresh shared tasks** in Personal web Settings.
 
 Authorization expires after 90 days. **JNotes Personal → Settings → ChatGPT access → Disconnect ChatGPT** revokes the grant and clears the shared snapshot and pending actions. Past conversations can still contain data returned earlier.
 

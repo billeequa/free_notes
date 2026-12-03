@@ -182,7 +182,7 @@ function actionResult(result: Json) {
   const messages: Record<string, string> = {
     queued: "Queued. An updated Android app or the unlocked Personal website applies it during sync.",
     applied: "JNotes applied the action.",
-    skipped: "JNotes skipped the action because the task is no longer available.",
+    skipped: "JNotes skipped the action because the task changed or is no longer available.",
     expired: "This request expired before JNotes applied it.",
     queue_full: "The action queue is full. Sync JNotes and try again later.",
   };
