@@ -1,10 +1,11 @@
 import { PGlite } from "../../web/node_modules/@electric-sql/pglite/dist/index.js";
 import { readFileSync, readdirSync } from "node:fs";
 import assert from "node:assert/strict";
+import { createHandler, HttpError, issuer, resource, scope } from "../functions/chatgpt-todo/handler.ts";
 import { restoreSQL } from "../../server/restore-encrypted-export.mjs";
 const db = new PGlite();
 await db.exec(`
- create role anon;create role authenticated;create schema auth;
+ create role anon;create role authenticated;create role service_role;create schema auth;
  create table auth.users(id uuid primary key,email_confirmed_at timestamptz);
  create table auth.sessions(id uuid primary key,user_id uuid references auth.users(id));
  create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
@@ -275,4 +276,108 @@ console.log(
 console.log(
   "PASS: actual PostgreSQL engine — anonymous/other-owner grants and RLS, live-session revoke, vault CAS, staged recovery, 26 revisions, tombstones, replay idempotency, immutable cursor pages, rollback guards.",
 );
+await as("anon");
+await denied("select chatgpt_todo_status()");
+await denied("select chatgpt_todo_operation('read', '{}')");
+await as("authenticated", other, otherSession);
+await denied("select chatgpt_todo_status()");
+await as("authenticated", owner, session);
+await denied("select * from jnotes_private.chatgpt_todo");
+await denied("select chatgpt_todo_operation('read', '{}')");
+await db.exec("reset role");
+await db.query("insert into auth.sessions values($1,$2)", [session, owner]);
+await as("authenticated", owner, session);
+assert.equal((await scalar("select chatgpt_todo_status() as v")).grant, null);
+const handler = createHandler(async (name, params, authorization) => {
+  if (name === "chatgpt_todo_operation" && authorization === "Bearer synthetic-service-key") {
+    await as("service_role");
+    return await scalar("select chatgpt_todo_operation($1,$2) as v", [params.p_action, params.p]);
+  }
+  if (name !== "chatgpt_todo_status" || authorization !== "Bearer " + ownerBearer) throw new HttpError(401);
+  await as("authenticated", owner, session);
+  return await scalar("select chatgpt_todo_status() as v");
+}, "synthetic-service-key");
+const ownerBearer = "eyJ-owner-session-used-only-by-tests.abc-def";
+const post = (path: string, token: string, body: object | URLSearchParams) =>
+  handler(new Request(issuer + path, {
+    method: "POST",
+    headers: {
+      "Content-Type": body instanceof URLSearchParams ? "application/x-www-form-urlencoded" : "application/json",
+      Authorization: "Bearer " + token,
+    },
+    body: body instanceof URLSearchParams ? body : JSON.stringify(body),
+  }));
+const rpcCall = (access: string, method: string, params?: object) =>
+  post("/mcp", access, { jsonrpc: "2.0", id: 1, method, params });
+const clientId = "https://chatgpt.com/oauth/client.json";
+const redirect = "https://chatgpt.com/connector_platform_oauth_redirect";
+const verifier = "a".repeat(43);
+const challenge = Buffer.from(await crypto.subtle.digest("SHA-256", Buffer.from(verifier))).toString("base64url");
+const oauth = { client_id: clientId, redirect_uri: redirect, resource, response_type: "code",
+  code_challenge: challenge, code_challenge_method: "S256", scope, state: "synthetic-state" };
+const projection = { epoch: restoredPersonalEpoch, cursor: 26, tasks: [{
+  title: "Synthetic task", flags: ["important", "ignored"], repeating: true, description: "Never share this",
+}] };
+const unauth = await rpcCall("", "initialize");
+assert.equal(unauth.status, 401);
+assert.match(unauth.headers.get("www-authenticate") ?? "", /oauth-protected-resource/);
+assert.equal((await post("/chatgpt/approve", "x".repeat(45), { ...projection, oauth })).status, 401);
+assert.equal((await post("/chatgpt/approve", ownerBearer, {
+  ...projection, oauth: { ...oauth, redirect_uri: "https://other.example/redirect" },
+})).status, 400);
+assert.equal((await post("/chatgpt/approve", ownerBearer, { ...projection, cursor: 25, oauth })).status, 409);
+assert.equal((await post("/chatgpt/approve", ownerBearer, {
+  ...projection, epoch: workState.epoch, oauth,
+})).status, 409);
+const approval = await post("/chatgpt/approve", ownerBearer, { ...projection, oauth });
+assert.equal(approval.status, 200);
+const callback = new URL((await approval.json()).redirect);
+assert.equal(callback.origin + callback.pathname, redirect);
+assert.equal(callback.searchParams.get("iss"), issuer);
+assert.equal(callback.searchParams.get("state"), oauth.state);
+const exchange = new URLSearchParams({
+  grant_type: "authorization_code", code: callback.searchParams.get("code")!,
+  code_verifier: verifier, client_id: clientId, redirect_uri: redirect, resource,
+});
+assert.equal((await post("/chatgpt/token", "", new URLSearchParams({ ...Object.fromEntries(exchange),
+  code_verifier: "b".repeat(43) }))).status, 400);
+assert.equal((await post("/chatgpt/token", "", new URLSearchParams({ ...Object.fromEntries(exchange),
+  resource: "https://other.example/mcp" }))).status, 400);
+const tokens = await (await post("/chatgpt/token", "", exchange)).json();
+assert.equal(tokens.scope, scope);
+assert.equal((await post("/chatgpt/token", "", exchange)).status, 400);
+const listed = await (await rpcCall(tokens.access_token, "tools/list")).json();
+assert.deepEqual(listed.result.tools.map((tool: { name: string }) => tool.name), ["list_personal_todos"]);
+const params = { name: "list_personal_todos" };
+const tasks = await (await rpcCall(tokens.access_token, "tools/call", params)).json();
+assert.deepEqual(tasks.result.structuredContent.tasks, [
+  { title: "Synthetic task", flags: ["important"], repeating: true },
+]);
+const refresh = new URLSearchParams({ client_id: clientId, grant_type: "refresh_token", refresh_token: tokens.refresh_token });
+const rotated = await (await post("/chatgpt/token", "", refresh)).json();
+assert.equal(rotated.scope, scope);
+assert.equal((await post("/chatgpt/token", "", refresh)).status, 400);
+assert.equal((await rpcCall(tokens.access_token, "tools/list")).status, 401);
+await as("authenticated", owner, session);
+const status = await scalar("select chatgpt_todo_status() as v");
+await db.exec("reset role");
+assert.equal((await scalar("select snapshot::text as v from jnotes_private.chatgpt_todo")).includes("Synthetic task"), false);
+await as("authenticated", owner, session);
+assert.equal((await scalar("select commit_operation($1,26,$2,$3,$4,26,$5,false) as v", [
+  restoredPersonalEpoch, crypto.randomUUID(), device, id, envelope,
+])).seq, 27);
+const stale = await (await rpcCall(rotated.access_token, "tools/call", params)).json();
+assert.equal(stale.result.isError, true);
+assert.equal(stale.result.structuredContent.tasks, undefined);
+assert.equal((await post("/chatgpt/replace", ownerBearer, { ...projection, grant: status.grant })).status, 409);
+assert.equal((await post("/chatgpt/replace", ownerBearer, {
+  ...projection, grant: status.grant, cursor: 27, tasks: [],
+})).status, 200);
+const fresh = await (await rpcCall(rotated.access_token, "tools/call", params)).json();
+assert.deepEqual(fresh.result.structuredContent.tasks, []);
+assert.equal((await post("/chatgpt/revoke", ownerBearer, {})).status, 200);
+assert.equal((await rpcCall(rotated.access_token, "tools/call", params)).status, 401);
+await db.exec("reset role");
+assert.equal(await scalar("select count(*)::int as v from jnotes_private.chatgpt_todo"), 0);
+console.log("PASS: ChatGPT consent, PKCE, audience, token rotation, scope, stale snapshots and revocation.");
 await db.close();

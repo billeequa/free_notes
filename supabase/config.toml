@@ -18,3 +18,7 @@ jwt_expiry = 900
 [auth.email]
 enable_signup = false
 enable_confirmations = true
+
+[functions.chatgpt-todo]
+# The handler verifies owner JWTs and its own audience-bound OAuth tokens.
+verify_jwt = false

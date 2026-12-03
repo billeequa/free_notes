@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { completeRepeatingTask } from "../../protocol/repeat";
 import { assertCloudIdentity, mergeTask } from "../../protocol/merge";
 import { emailSendError } from "./authReturn";
+import { refreshChatGpt } from "./chatgptTodo";
 import {
   b64,
   checkBootstrap,
@@ -462,7 +463,7 @@ export class Cloud {
     );
     return validatePayload(p, r.id);
   }
-  async refresh() {
+  async refresh(updateChatGpt = true) {
     const generation = this.generation;
     const state = await this.rpc<{
       vault: Vault;
@@ -517,6 +518,8 @@ export class Cloud {
       p_epoch: this.vault.epoch,
       p_cursor: this.cursor,
     });
+    if (updateChatGpt && generation === this.generation)
+      void refreshChatGpt(this).catch(() => { /* A failed projection must not interrupt notebook sync. */ });
   }
   async completeTask(base: Entry): Promise<Entry | null> {
     const current = this.entries.get(base.payload.id) ?? base;

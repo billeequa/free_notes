@@ -1,8 +1,7 @@
-# JNotes 1.8.1
+# JNotes 1.9.0
 
-- Repeating tasks show dark-green arrows on a lighter green rounded square before the title. Repeat-only cards are light green, and combinations with the other tags have their own tints.
-- The task editor shows 🔁 beside Repeat after completion below the description.
-- The full surface of each theme button previews its colors. App and e-reader font-size options show Aa samples at their respective sizes.
-- Check for updates stays the same size while it runs.
+- Connect ChatGPT to read active Personal to-do titles, flags, and repeat status.
+- The connection is private, opt-in, read-only, and revocable in Personal web Settings. Work, notes, journals, task descriptions, and completed items stay outside the shared list.
+- Shared tasks refresh through encrypted Web Sync on Android and the JNotes website.
 
-Install `jnotes-34.apk` over your existing installation to keep your notes, tasks, folders, and reading positions.
+Install `jnotes-35.apk` over your existing installation to keep your notes, tasks, folders, and reading positions.

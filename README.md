@@ -2,7 +2,7 @@
 
 Jnotes is a small, ad-free Android notes app built around ordinary UTF-8 text files. Local use needs no account or cloud service. The user chooses a folder, and that folder remains the source of truth. Optional encrypted Web Sync is in development; analytics and advertising SDKs are not included.
 
-**1.8.1** adds green repeat badges and task tints, full-button theme previews, and app and reader font-size samples. See [release notes](releases/NOTES.md) and [update/signing setup](docs/UPDATES.md).
+**1.9.0** adds optional read-only [ChatGPT access to active Personal tasks](docs/web-sync/chatgpt-todo.md). See [release notes](releases/NOTES.md) and [update/signing setup](docs/UPDATES.md).
 
 ## Features
 

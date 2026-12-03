@@ -112,8 +112,12 @@ class SyncWorker(context: Context, params: WorkerParameters): CoroutineWorker(co
                 api.rpc("ack_cursor",JSONObject().put("p_device_id",store.meta("device")).put("p_epoch",store.meta("epoch")).put("p_cursor",cursor))
                 if(applied)SyncRuntime.localChanges.tryEmit(Unit)
                 prefs.edit().putLong(if(workspace==Workspace.WORK)"work_last_sync" else "last_sync",System.currentTimeMillis()).apply()
-                SyncRuntime.status(c,if(store.conflicts().isNotEmpty())"Conflict — action needed" else if(store.count()>0||!reconciled)"Saved on phone — pending upload" else "Synced",workspace)
-                if(store.hasPending()||!reconciled)SyncRuntime.schedule(c,continuation=true)
+                val hasConflicts = store.conflicts().isNotEmpty()
+                SyncRuntime.status(c,if(hasConflicts)"Conflict — action needed" else if(store.count()>0||!reconciled)"Saved on phone — pending upload" else "Synced",workspace)
+                val pending = store.hasPending() || !reconciled
+                val refreshChatGpt = !pending && !isStopped && SyncRuntime.enabled(c) &&
+                    ChatGptTodoSync.update(api, store, cursor, hasConflicts)
+                if (pending || refreshChatGpt) SyncRuntime.schedule(c, continuation = true)
                 Result.success()
             }catch(e:CancellationException){throw e}
             catch(e:SyncConnection.ReconnectRequired){SyncRuntime.status(applicationContext,e.message!!,workspace);Result.failure()}

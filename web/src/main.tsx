@@ -15,6 +15,8 @@ import "./style.css";
 import { WorkspaceGlyph } from "./WorkspaceGlyph";
 import { resolveWorkspace, workspaceDestination } from "./workspace";
 import { completedTaskFolders } from "./todoArchive";
+import { ChatGptConsent, ChatGptSettings } from "./ChatGptAccess";
+import { chatGptAuthorization, chatGptAvailable } from "./chatgptTodo";
 const themes = {
   light: "Paper", light_2: "Sunshine", light_3: "Sage",
   dark_1: "Forest", dark_2: "Charcoal", dark_3: "Midnight",
@@ -38,6 +40,9 @@ function App() {
   const { workspace, workOnly } = resolveWorkspace(window.location.pathname, window.location.search,
     document.querySelector<HTMLMetaElement>('meta[name="jnotes-workspace"]')?.content === "work");
   const workMode = workspace === "work";
+  const authorizingChatGpt = !workMode && window.location.pathname.replace(/\/$/, "") === "/chatgpt/authorize";
+  const [chatGptRequest] = useState(() => authorizingChatGpt
+    ? chatGptAuthorization(new URLSearchParams(window.location.search)) : null);
   const [workEnabled, setWorkEnabled] = useState(() => {
     try { return localStorage.getItem("jnotes-work-enabled") === "true"; } catch { return false; }
   });
@@ -574,7 +579,7 @@ function App() {
         </div>
         <section className="login-card">
           <p className="eyebrow">{workMode ? "WORK · NOTES AND TO-DO" : "YOUR WORDS. YOUR SPACE."}</p>
-          <h1>{titles[mode]}</h1>
+          <h1>{authorizingChatGpt && mode === "login" ? "Sign in to connect ChatGPT" : titles[mode]}</h1>
           <p className="muted" role="status" aria-live="polite">
             {message}
           </p>
@@ -746,6 +751,8 @@ function App() {
       </main>
     );
   }
+  if (authorizingChatGpt)
+    return <ChatGptConsent cloud={cloud!} request={chatGptAvailable(cloud!) ? chatGptRequest : null} />;
   return (
     <div className={`workspace${showWorkspaceSwitch ? " has-workspace-switch" : ""}`}>
       <aside>
@@ -938,6 +945,7 @@ function App() {
             <button onClick={() => void logout(true)}>
               Sign out all sessions
             </button>
+            {cloud && chatGptAvailable(cloud) && <ChatGptSettings cloud={cloud} />}
             {!workMode && <><h2>Change password</h2>
             <form
               onSubmit={(e) => {
