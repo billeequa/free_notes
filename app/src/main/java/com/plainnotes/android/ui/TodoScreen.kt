@@ -91,6 +91,7 @@ fun TodoScreen(
     val completed = remember(allItems) {
         allItems.filter { it.completedAt != null }.sortedBy { it.completedAt!!.toInstant() }
     }
+    val taskIds = remember(allItems) { allItems.mapTo(hashSetOf()) { it.id } }
     val open = remember(allItems) { allItems.filter { it.completedAt == null } }
     val items = remember(allItems, completed, open, filter) {
         when (filter) {
@@ -283,7 +284,8 @@ fun TodoScreen(
                             val item = row.item
                             val done = item.completedAt != null
                             val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-                            val flagColors = todoFlagColors(item.flags, dark, item.repeatOnComplete)
+                            val showsRepeat = item.repeatOnComplete || (done && RepeatingTodos.nextId(item.id) in taskIds)
+                            val flagColors = todoFlagColors(item.flags, dark, showsRepeat)
                             val revealed = revealedId == item.id && !done
                             val checkboxPending = checkboxConfirmId == item.id && !done
                             val completionPending = revealed || checkboxPending
@@ -367,7 +369,7 @@ fun TodoScreen(
                                                 Checkbox(
                                                     checked = done || completionPending,
                                                     onCheckedChange = {
-                                                        if (done) change { todos -> todos.map { if (it.id == item.id) it.copy(completedAt = null) else it } }
+                                                        if (done) change { todos -> todos.map { if (it.id == item.id) it.copy(completedAt = null, repeatOnComplete = false) else it } }
                                                         else if (completionPending) { revealedId = null; checkboxConfirmId = null }
                                                         else { revealedId = null; checkboxConfirmId = item.id }
                                                     },
@@ -397,8 +399,8 @@ fun TodoScreen(
                                                             append(flags)
                                                             append(' ')
                                                         }
-                                                        if (item.repeatOnComplete) {
-                                                            appendInlineContent("repeat", "Repeating task")
+                                                        if (showsRepeat) {
+                                                            appendInlineContent("repeat", if (done) "Was repeating" else "Repeating task")
                                                             append('\u00A0')
                                                         }
                                                         append(item.title)
@@ -444,7 +446,7 @@ fun TodoScreen(
                                                 })
                                                 DropdownMenuItem(text = { Text(if (done) "Mark incomplete" else "Show completion check") }, onClick = {
                                                     menuId = null
-                                                    if (done) change { todos -> todos.map { if (it.id == item.id) it.copy(completedAt = null) else it } }
+                                                    if (done) change { todos -> todos.map { if (it.id == item.id) it.copy(completedAt = null, repeatOnComplete = false) else it } }
                                                     else revealedId = item.id
                                                 })
                                                 if (!done) DropdownMenuItem(

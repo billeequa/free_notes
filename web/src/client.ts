@@ -519,7 +519,7 @@ export class Cloud {
       p_cursor: this.cursor,
     });
     if (updateChatGpt && generation === this.generation)
-      void refreshChatGpt(this).catch(() => { /* A failed projection must not interrupt notebook sync. */ });
+      await refreshChatGpt(this).catch(() => { /* A failed integration must not interrupt notebook sync. */ });
   }
   async completeTask(base: Entry): Promise<Entry | null> {
     const current = this.entries.get(base.payload.id) ?? base;

@@ -1,7 +1,7 @@
-# JNotes 1.9.0
+# JNotes 1.10.0
 
-- Connect ChatGPT to read active Personal to-do titles, flags, and repeat status.
-- The connection is private, opt-in, read-only, and revocable in Personal web Settings. Work, notes, journals, task descriptions, and completed items stay outside the shared list.
-- Shared tasks refresh through encrypted Web Sync on Android and the JNotes website.
+- ChatGPT can read the creation time of active Personal tasks and the last completion time of repeating tasks.
+- Authorize ChatGPT to create tasks and check them off. Android or the unlocked Personal website applies changes during sync.
+- Completed repeating tasks keep their recurring badge in Android and on the web.
 
-Install `jnotes-35.apk` over your existing installation to keep your notes, tasks, folders, and reading positions.
+Install `jnotes-36.apk` over your existing installation to keep your notes, tasks, folders, and reading positions.

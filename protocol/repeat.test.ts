@@ -10,7 +10,7 @@ test("phone and web use the same successor identity and retain all task content"
   assert.equal(nextRepeatId(p.id), "ea26d56b-8002-8797-9aa3-ec35e7076607");
   const now = "2026-11-17T13:00:00Z";
   const {completed, next} = completeRepeatingTask(p, now);
-  assert.equal(completed.repeat_on_complete, undefined);
+  assert.equal(completed.repeat_on_complete, true);
   assert.equal(completed.completed_at, now);
   assert.deepEqual(next, {...p, id: nextRepeatId(p.id), created_at: now, modified_at: now,
     completed_at: null, order: Date.parse(now)});

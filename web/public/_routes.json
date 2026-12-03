@@ -8,7 +8,8 @@
     "/chatgpt/token",
     "/chatgpt/approve",
     "/chatgpt/replace",
-    "/chatgpt/revoke"
+    "/chatgpt/revoke",
+    "/chatgpt/pending"
   ],
   "exclude": []
 }

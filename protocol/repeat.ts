@@ -13,7 +13,6 @@ export function nextRepeatId(id: string): string {
 export function completeRepeatingTask(payload: Payload, now = new Date().toISOString()): {completed: Payload; next?: Payload} {
   if (payload.kind !== "task" || payload.completed_at) return {completed: payload};
   const completed = {...payload, completed_at: now, modified_at: now};
-  delete completed.repeat_on_complete;
   if (!payload.repeat_on_complete) return {completed};
   return {completed, next: {...payload, id: nextRepeatId(payload.id), created_at: now,
     modified_at: now, completed_at: null, order: Date.parse(now)}};

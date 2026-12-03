@@ -18,7 +18,7 @@ object RepeatingTodos {
     fun complete(items: List<TodoItem>, id: String, now: OffsetDateTime = OffsetDateTime.now()): List<TodoItem> {
         val original = items.find { it.id == id && it.completedAt == null } ?: return items
         val completed = items.map {
-            if (it.id == id) it.copy(completedAt = now, repeatOnComplete = false) else it
+            if (it.id == id) it.copy(completedAt = now) else it
         }
         if (!original.repeatOnComplete) return completed
         val nextId = nextId(id)

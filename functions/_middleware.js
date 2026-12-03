@@ -9,6 +9,7 @@ const paths = new Set([
   "/chatgpt/approve",
   "/chatgpt/replace",
   "/chatgpt/revoke",
+  "/chatgpt/pending",
 ]);
 
 export async function onRequest({ request, next }) {

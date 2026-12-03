@@ -13,7 +13,7 @@ class RepeatingTodosTest {
         val completed = RepeatingTodos.complete(listOf(task), task.id, now)
         assertEquals(2, completed.size)
         assertEquals(now, completed.first().completedAt)
-        assertFalse(completed.first().repeatOnComplete)
+        assertTrue(completed.first().repeatOnComplete)
         val copy = completed.last()
         assertEquals("ea26d56b-8002-8797-9aa3-ec35e7076607", copy.id) // Shared web/phone fixture.
         assertEquals(task.copy(id = copy.id, addedAt = now), copy)
