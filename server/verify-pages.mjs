@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
@@ -44,6 +45,18 @@ export async function checkChatGptRoutes(origin, fetcher = fetch) {
   const challenge = mcp.headers.get("www-authenticate");
   if (mcp.status !== 401 || !challenge?.includes(origin + "/.well-known/oauth-protected-resource/mcp"))
     throw Error("ChatGPT MCP authorization challenge is unavailable");
+
+  const widget = "https://mcp-endpoint-" + createHash("sha256").update(origin + "/mcp").digest("hex").slice(0, 32)
+    + ".web-sandbox.oaiusercontent.com";
+  const [notes, card] = await Promise.all([
+    fetcher(origin + "/chatgpt/notes", { method: "POST", cache: "no-store", signal: AbortSignal.timeout(15000),
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "history" }) }),
+    fetcher(origin + "/chatgpt/note-card", { method: "OPTIONS", cache: "no-store", signal: AbortSignal.timeout(15000),
+      headers: { Origin: widget, "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "authorization,content-type" } }),
+  ]);
+  if (notes.status !== 401) throw Error("JNotes owner note authorization route is unavailable");
+  if (card.status !== 204 || card.headers.get("access-control-allow-origin") !== widget)
+    throw Error("JNotes approval card route is unavailable");
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
