@@ -11,7 +11,7 @@ const paths = new Set([
   "/chatgpt/revoke",
 ]);
 
-export function onRequest({ request, next }) {
+export async function onRequest({ request, next }) {
   const url = new URL(request.url);
   if (!paths.has(url.pathname)) return next();
   if (url.origin !== production) return new Response(null, { status: 404 });
@@ -20,10 +20,21 @@ export function onRequest({ request, next }) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
-  return fetch(edge + url.pathname, {
-    method: request.method,
-    headers,
-    body: request.body,
-    redirect: "error",
+  // Some Pages deployments use runtimes that only accept manual/follow.
+  // Never forward an upstream redirect or credentials to another origin.
+  try {
+    const response = await fetch(edge + url.pathname, {
+      method: request.method,
+      headers,
+      body: request.body,
+      redirect: "manual",
+    });
+    if (response.status < 300 || response.status >= 400) return response;
+  } catch {
+    // Return the same generic failure for unavailable or redirected upstreams.
+  }
+  return Response.json({ error: "temporarily_unavailable" }, {
+    status: 502,
+    headers: { "Cache-Control": "no-store" },
   });
 }

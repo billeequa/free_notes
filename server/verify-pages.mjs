@@ -20,6 +20,32 @@ export async function checkPages(index, origin, fetcher = fetch) {
   }
 }
 
+// Check the deployed Worker as well as the static bundle. Pages can
+// successfully publish static assets while a Function fails at runtime.
+export async function checkChatGptRoutes(origin, fetcher = fetch) {
+  const routes = [
+    ["/.well-known/oauth-protected-resource/mcp", "GET"],
+    ["/.well-known/oauth-authorization-server", "GET"],
+    ["/mcp", "POST"],
+  ];
+  const [resource, oauth, mcp] = await Promise.all(routes.map(([path, method]) =>
+    fetcher(origin + path, {
+      method, cache: "no-store", signal: AbortSignal.timeout(15000),
+      ...(method === "POST" && {
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" }),
+      }),
+    }),
+  ));
+  if (!resource.ok || (await resource.json()).resource !== origin + "/mcp")
+    throw Error("ChatGPT protected resource metadata is unavailable");
+  if (!oauth.ok || (await oauth.json()).issuer !== origin)
+    throw Error("ChatGPT OAuth issuer metadata is unavailable");
+  const challenge = mcp.headers.get("www-authenticate");
+  if (mcp.status !== 401 || !challenge?.includes(origin + "/.well-known/oauth-protected-resource/mcp"))
+    throw Error("ChatGPT MCP authorization challenge is unavailable");
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const index = await readFile(fileURLToPath(new URL("../web/dist/index.html", import.meta.url)), "utf8");
   const origin = "https://j4notes.pages.dev";
@@ -27,7 +53,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   for (let attempt = 0; attempt < 40; attempt++) {
     try {
       await checkPages(index, origin);
-      console.log("Verified current Personal and pinned Work entries at " + origin);
+      await checkChatGptRoutes(origin);
+      console.log("Verified production Personal, Work, and ChatGPT routes at " + origin);
       process.exit(0);
     } catch (error) {
       last = error;

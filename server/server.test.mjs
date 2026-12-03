@@ -147,3 +147,25 @@ test("production verification rejects stale bundles and Work redirects into Pers
   await assert.rejects(checkPages(index, origin, async url => response(url, index.replace("current.js", "old.js"))), /different app bundle/);
   await assert.rejects(checkPages(index, origin, async url => response(url, index)), /wrong notebook entry/);
 });
+
+test("ChatGPT Pages proxy preserves auth and never follows upstream redirects", async (t) => {
+  const { onRequest } = await import("../functions/_middleware.js");
+  const origin = "https://j4notes.pages.dev";
+  const url = origin + "/mcp";
+  const upstream = "https://aqamrwetutembtrxrfso.supabase.co/functions/v1/chatgpt-todo/mcp";
+  const fetch = t.mock.method(globalThis, "fetch", async (target, init) => {
+    assert.equal(target, upstream);
+    assert.equal(init.redirect, "manual");
+    assert.equal(init.headers.get("authorization"), "Bearer mock");
+    return new Response(null, { status: 307, headers: { Location: "https://other.example" } });
+  });
+  const request = new Request(url, {
+    method: "POST",
+    headers: { Authorization: "Bearer mock", "Content-Type": "application/json" },
+    body: "{}",
+  });
+  const response = await onRequest({ request });
+  assert.equal(response.status, 502);
+  assert.equal(response.headers.has("location"), false);
+  assert.equal(fetch.mock.callCount(), 1);
+});
