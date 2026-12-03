@@ -1,3 +1,5 @@
+import { cardUri, createNotes, noteCardResource, noteResource, noteTools } from "./notes.ts";
+
 export const issuer = "https://j4notes.pages.dev";
 export const resource = issuer + "/mcp";
 export const scope = "tasks:read";
@@ -225,6 +227,14 @@ export function createHandler(rpc: Rpc, adminKey: string) {
     return JSON.parse(decoder.decode(clear)) as T;
   }
 
+  const notes = createNotes({
+    operate: (action, p) => rpc("chatgpt_note_operation", { action, p }, 'Bearer ' + adminKey),
+    seal: encrypt, open: decrypt, hash,
+  }, issuer);
+  const cardOrigin = crypto.subtle.digest("SHA-256", encoder.encode(resource)).then((result) =>
+    "https://mcp-endpoint-" + Array.from(new Uint8Array(result).slice(0, 16),
+      (byte) => byte.toString(16).padStart(2, "0")).join("") + ".web-sandbox.oaiusercontent.com");
+
   return async (request: Request): Promise<Response> => {
     const path = new URL(request.url).pathname.replace(/^\/(?:functions\/v1\/)?chatgpt-todo(?=\/)/, "");
     try {
@@ -243,7 +253,22 @@ export function createHandler(rpc: Rpc, adminKey: string) {
             authorization_response_iss_parameter_supported: true,
           }) : json({ error: "method_not_allowed" }, 405, { Allow: "GET" });
       }
-      if (!["/mcp", "/chatgpt/token", "/chatgpt/approve", "/chatgpt/replace", "/chatgpt/revoke", "/chatgpt/pending"].includes(path))
+      if (path === "/chatgpt/note-card") {
+        const from = request.headers.get("origin");
+        if (from !== await cardOrigin) return json({ error: "not_authorized" }, 403);
+        const cors = { "Access-Control-Allow-Origin": from, Vary: "Origin" };
+        if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: {
+          ...cors, "Access-Control-Allow-Methods": "POST", "Access-Control-Allow-Headers": "Authorization, Content-Type",
+        } });
+        if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405, cors);
+        try {
+          const data = await notes.card(await requestJson(request, 4096), request.headers.get("authorization") ?? "");
+          return json(data ?? { error: "not_paired" }, data ? 200 : 401, cors);
+        } catch (error) {
+          return json({ error: "request_failed" }, error instanceof HttpError ? error.status : 503, cors);
+        }
+      }
+      if (!["/mcp", "/chatgpt/token", "/chatgpt/approve", "/chatgpt/replace", "/chatgpt/revoke", "/chatgpt/pending", "/chatgpt/notes"].includes(path))
         return json({ error: "not_found" }, 404);
       if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405, { Allow: "POST" });
 
@@ -294,7 +319,7 @@ export function createHandler(rpc: Rpc, adminKey: string) {
         if (!state) return unauthorized();
         const clientVersion = request.headers.get("mcp-protocol-version");
         if (clientVersion && !versions.includes(clientVersion)) return json({ error: "unsupported_protocol_version" }, 400);
-        const body = await requestJson(request, 32768);
+        const body = await requestJson(request, 160 * 1024);
         const id = body.id;
         if (body.jsonrpc !== "2.0" || typeof body.method !== "string" ||
             (id !== undefined && typeof id !== "string" && typeof id !== "number"))
@@ -306,11 +331,16 @@ export function createHandler(rpc: Rpc, adminKey: string) {
             return rpcResult(id, {
               protocolVersion: typeof params?.protocolVersion === "string" && versions.includes(params.protocolVersion)
                 ? params.protocolVersion : versions.at(-1),
-              capabilities: { tools: {} },
-              serverInfo: { name: "jnotes-personal-todos", version: "1.10.0" },
+              capabilities: { tools: {}, resources: {} },
+              serverInfo: { name: "jnotes-personal", version: "1.11.0" },
             });
           case "ping": return rpcResult(id, {});
-          case "tools/list": return rpcResult(id, { tools: [listTasks, createTask, completeTask, actionStatus] });
+          case "tools/list": return rpcResult(id, { tools: [listTasks, createTask, completeTask, actionStatus, ...noteTools] });
+          case "resources/list": return rpcResult(id, { resources: [noteResource] });
+          case "resources/templates/list": return rpcResult(id, { resourceTemplates: [] });
+          case "resources/read": return params?.uri === cardUri
+            ? rpcResult(id, { contents: [noteCardResource(issuer)] })
+            : rpcError(id, -32602, "Unknown resource");
           case "tools/call": {
             const name = params?.name;
             const args = params?.arguments as Json | undefined;
@@ -327,6 +357,13 @@ export function createHandler(rpc: Rpc, adminKey: string) {
                 tasks: tasks.slice(offset, offset + 50).map(({ revision: _revision, ...task }) => task),
                 nextOffset: offset + 50 < tasks.length ? offset + 50 : null,
               }));
+            }
+            if (typeof name === "string" && noteTools.some((tool) => tool.name === name)) {
+              const reply = await notes.tool(name, args ?? {}, accessHash);
+              if (!reply) return rpcError(id, -32602, "Invalid note arguments");
+              return rpcResult(id, { ...toolResult(reply.data, reply.error),
+                ...(reply.cardId ? { _meta: { approvalId: reply.cardId } } : {}),
+              });
             }
             if (name !== createTask.name && name !== completeTask.name && name !== actionStatus.name)
               return rpcError(id, -32602, "Unknown tool");
@@ -370,6 +407,10 @@ export function createHandler(rpc: Rpc, adminKey: string) {
 
       if (!/^Bearer [A-Za-z0-9_.-]{40,5000}$/i.test(authorization)) return json({ error: "not_authorized" }, 401);
       const status = await rpc("chatgpt_todo_status", {}, authorization) as OwnerStatus;
+      if (path === "/chatgpt/notes") {
+        const data = await notes.owner(await requestJson(request, 3 * 1024 * 1024), status.owner, status.grant);
+        return data ? json(data) : json({ error: "request_rejected" }, 400);
+      }
       if (path === "/chatgpt/revoke") {
         await operate("revoke", { owner: status.owner });
         return json({ ok: true });

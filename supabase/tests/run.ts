@@ -2,6 +2,7 @@ import { PGlite } from "../../web/node_modules/@electric-sql/pglite/dist/index.j
 import { readFileSync, readdirSync } from "node:fs";
 import assert from "node:assert/strict";
 import { createHandler, HttpError, issuer, resource, scope } from "../functions/chatgpt-todo/handler.ts";
+import { appendNoteText } from "../../web/src/chatgptNotes.ts";
 import { restoreSQL } from "../../server/restore-encrypted-export.mjs";
 const db = new PGlite();
 await db.exec(`
@@ -293,6 +294,10 @@ const handler = createHandler(async (name, params, authorization) => {
     await as("service_role");
     return await scalar("select chatgpt_todo_operation($1,$2) as v", [params.p_action, params.p]);
   }
+  if (name === "chatgpt_note_operation" && authorization === "Bearer synthetic-service-key") {
+    await as("service_role");
+    return await scalar("select chatgpt_note_operation($1,$2) as v", [params.action, params.p]);
+  }
   if (name !== "chatgpt_todo_status" || authorization !== "Bearer " + ownerBearer) throw new HttpError(401);
   await as("authenticated", owner, session);
   return await scalar("select chatgpt_todo_status() as v");
@@ -349,6 +354,8 @@ assert.equal((await post("/chatgpt/token", "", exchange)).status, 400);
 const listed = await (await rpcCall(tokens.access_token, "tools/list")).json();
 assert.deepEqual(listed.result.tools.map((tool: { name: string }) => tool.name), [
   "list_personal_todos", "create_personal_todo", "complete_personal_todo", "get_personal_todo_action",
+  "list_personal_notes", "create_personal_note", "request_personal_note_access", "get_personal_note_access",
+  "read_personal_note", "append_personal_note", "get_personal_note_action", "begin_jnotes_card_pairing",
 ]);
 const deniedWrite = (await (await rpcCall(tokens.access_token, "tools/call", {
   name: "create_personal_todo", arguments: { title: "Unapproved", requestId: crypto.randomUUID() },
@@ -469,4 +476,148 @@ await as("authenticated", owner, session);
 assert.equal((await apply(dropped.actionId, 31, [])).status, "revoked");
 assert.equal((await scalar("select get_vault() as v")).high_water, 31);
 console.log("PASS: Creation timestamps, historical repeat time, write scope, encrypted queue, idempotent creation, atomic recurring completion and revocation.");
+
+
+await as("anon");
+await denied("select chatgpt_note_sync_status()");
+await denied("select chatgpt_note_operation('mcp_titles','{}')");
+await as("authenticated", other, otherSession);
+await denied("select chatgpt_note_sync_status()");
+await denied("select chatgpt_apply_note_write($1,$2,31,$3,null)", [crypto.randomUUID(), restoredPersonalEpoch, device]);
+await as("authenticated", owner, session);
+await denied("select chatgpt_note_operation('owner_history','{}')");
+for (const table of ["chatgpt_note_share", "chatgpt_note_pair", "chatgpt_note_approval", "chatgpt_note_job"])
+  await denied("select * from jnotes_private." + table);
+
+const noteOAuth = await post("/chatgpt/approve", ownerBearer, { ...projection, cursor: 31, tasks: [], oauth });
+const notesExchange = new URLSearchParams(exchange);
+notesExchange.set("code", new URL((await noteOAuth.json()).redirect).searchParams.get("code")!);
+const noteToken = (await (await post("/chatgpt/token", "", notesExchange)).json()).access_token;
+const noteCall = async (name: string, args: object = {}) =>
+  (await (await rpcCall(noteToken, "tools/call", { name, arguments: args })).json()).result.structuredContent;
+const noteOwner = async (action: string, args: object = {}) =>
+  (await post("/chatgpt/notes", ownerBearer, { action, ...args })).json();
+await as("authenticated", owner, session);
+const noteGrant = (await scalar("select chatgpt_note_sync_status() as v")).grant;
+const noteTitle = "Synthetic Personal note";
+const share = (action: string, cursor: number, revision: number) => noteOwner(action, {
+  grant: noteGrant, cursor, epoch: restoredPersonalEpoch, notes: [{
+    id, title: noteTitle, revision, body: "App must never share this",
+  }],
+});
+assert.equal((await noteCall("list_personal_notes")).status, "disabled");
+assert.equal((await noteCall("create_personal_note", { title: "Unapproved", requestId: crypto.randomUUID() })).status, "disabled");
+assert.equal((await share("publish", 31, 29)).status, "changed", "a sync cannot opt in");
+assert.equal((await share("enable", 30, 29)).status, "changed");
+assert.equal((await share("enable", 31, 29)).status, "published");
+assert.deepEqual((await noteCall("list_personal_notes")).notes, [{ id, title: noteTitle }]);
+assert.equal((await noteCall("request_personal_note_access", { noteId: nextRecord.id, permission: "read" })).status, "missing");
+const resourceList = await (await rpcCall(noteToken, "resources/list")).json();
+const approvalCard = await (await rpcCall(noteToken, "resources/read", { uri: resourceList.result.resources[0].uri })).json();
+assert.match(approvalCard.result.contents[0].text, /Allow for 1 hour/);
+assert.equal(listed.result.tools.find((tool: { name: string }) => tool.name === "begin_jnotes_card_pairing")._meta.ui.visibility[0], "app");
+
+const newApproval = (permission: string) => noteCall("request_personal_note_access", { noteId: id, permission });
+const askRead = await newApproval("read");
+assert.equal(askRead.status, "pending");
+const readNote = (approvalId: string, requestId = crypto.randomUUID()) => noteCall("read_personal_note", { approvalId, requestId });
+const appendNote = (approvalId: string, revision: number, text = "New paragraph") =>
+  noteCall("append_personal_note", { approvalId, requestId: crypto.randomUUID(), revision, text });
+const getNoteAction = (id: string) => noteCall("get_personal_note_action", { actionId: id });
+assert.equal((await readNote(askRead.approvalId)).status, "approval_needed");
+assert.equal((await post("/chatgpt/notes", noteToken, { action: "decide", id: askRead.approvalId, decision: "hour" })).status, 401);
+const cardSecret = Buffer.alloc(32, 3).toString("base64url");
+const pairChallenge = Buffer.from(await crypto.subtle.digest("SHA-256", Buffer.from(cardSecret))).toString("base64url");
+const cardOrigin = "https://mcp-endpoint-" + Buffer.from(await crypto.subtle.digest("SHA-256", Buffer.from(resource))).toString("hex").slice(0, 32) + ".web-sandbox.oaiusercontent.com";
+const pair = await noteCall("begin_jnotes_card_pairing", { challenge: pairChallenge });
+const card = (args: object, bearer = cardSecret, from = cardOrigin) =>
+  handler(new Request(issuer + "/chatgpt/note-card", {
+    method: "POST", headers: { Origin: from, Authorization: "Bearer " + bearer, "Content-Type": "application/json" },
+    body: JSON.stringify({ pair: pair.id, ...args }),
+  }));
+assert.equal((await card({ action: "decide", id: askRead.approvalId, decision: "once" })).status, 401);
+assert.equal((await noteOwner("pair_confirm", { id: pair.id, code: "wrongxxx" })).status, "wrong_code");
+assert.equal((await noteOwner("pair_confirm", { id: pair.id, code: pairChallenge.slice(0, 8) })).status, "paired");
+assert.equal((await card({ action: "pair_status" }, noteToken)).status, 401);
+assert.equal((await card({ action: "pair_status" }, cardSecret, "https://example.test")).status, 403);
+const approveRead = await card({ action: "decide", id: askRead.approvalId, decision: "once" });
+assert.equal(approveRead.headers.get("access-control-allow-origin"), cardOrigin);
+assert.equal((await approveRead.json()).status, "approved");
+assert.equal((await appendNote(askRead.approvalId, 29)).status, "approval_needed");
+const queuedRead = await readNote(askRead.approvalId);
+assert.equal(queuedRead.status, "queued");
+assert.equal((await readNote(askRead.approvalId, queuedRead.id)).id, queuedRead.id);
+assert.equal((await getNoteAction(queuedRead.id)).body, undefined);
+const original = "Synthetic private note body\n";
+const finishRead = (id: string, cursor: number, rev: number) => noteOwner("read_ready", {
+  id, cursor, epoch: restoredPersonalEpoch, revision: rev, title: noteTitle, body: original,
+});
+assert.equal((await finishRead(queuedRead.id, 31, 29)).status, "ready");
+await db.exec("reset role");
+assert.equal((await scalar("select payload::text as v from jnotes_private.chatgpt_note_job where id=$1", [queuedRead.id])).includes(original.trim()), false);
+assert.equal((await getNoteAction(queuedRead.id)).body, original);
+assert.equal((await getNoteAction(queuedRead.id)).status, "already_read");
+assert.equal((await readNote(askRead.approvalId)).status, "already_requested");
+await db.exec("reset role");
+assert.equal(await scalar("select payload as v from jnotes_private.chatgpt_note_job where id=$1", [queuedRead.id]), null);
+
+const askAppend = await newApproval("append");
+const hour = await (await card({ action: "decide", id: askAppend.approvalId, decision: "hour" })).json();
+assert.equal(hour.duration, "hour");
+assert.ok(Date.parse(hour.expiresAt) - Date.now() > 59 * 60 * 1000);
+assert.equal((await appendNote(askAppend.approvalId, 29)).status, "changed", "must read first");
+const appendRead = await readNote(askAppend.approvalId);
+assert.equal((await finishRead(appendRead.id, 31, 29)).status, "ready");
+assert.equal((await getNoteAction(appendRead.id)).revision, 29);
+const queuedAppend = await appendNote(askAppend.approvalId, 29);
+assert.equal(queuedAppend.status, "queued");
+const pendingAppend = (await noteOwner("pending", { grant: noteGrant })).job;
+assert.equal(pendingAppend.body, "New paragraph");
+assert.equal(appendNoteText(original, pendingAppend.body), original + "\nNew paragraph");
+assert.equal(appendNoteText("Keep this exactly  \n\n", "\n  new\n"), "Keep this exactly  \n\n\n  new\n");
+const applyNote = (id: string, cursor: number, value: object | null = envelope) =>
+  scalar("select chatgpt_apply_note_write($1,$2,$3,$4,$5) as v", [id, restoredPersonalEpoch, cursor, device, value]);
+await as("authenticated", owner, session);
+assert.equal((await applyNote(queuedAppend.id, 30)).status, "retry");
+assert.equal((await applyNote(queuedAppend.id, 31)).status, "applied");
+assert.equal((await applyNote(queuedAppend.id, 31)).status, "applied");
+assert.equal((await scalar("select get_vault() as v")).high_water, 32);
+assert.equal((await appendNote(askAppend.approvalId, 29)).status, "changed");
+const secondRead = await readNote(askAppend.approvalId);
+assert.equal((await finishRead(secondRead.id, 32, 30)).status, "ready");
+assert.equal((await getNoteAction(secondRead.id)).revision, 30);
+const secondAppend = await appendNote(askAppend.approvalId, 30);
+assert.equal(secondAppend.status, "queued");
+assert.equal((await (await card({ action: "revoke", id: askAppend.approvalId })).json()).status, "revoked");
+await as("authenticated", owner, session);
+assert.equal((await applyNote(secondAppend.id, 32)).status, "revoked");
+assert.equal((await scalar("select get_vault() as v")).high_water, 32);
+
+const createNote = { requestId: crypto.randomUUID(), title: "New Personal note", body: "Private new note text" };
+const queuedCreate = await noteCall("create_personal_note", createNote);
+assert.equal(queuedCreate.status, "queued");
+assert.deepEqual(await noteCall("create_personal_note", createNote), queuedCreate);
+await as("authenticated", owner, session);
+assert.equal((await applyNote(queuedCreate.id, 32)).status, "applied");
+assert.equal((await applyNote(queuedCreate.id, 32)).status, "applied");
+assert.equal((await scalar("select get_vault() as v")).high_water, 33);
+assert.equal((await noteCall("list_personal_notes")).status, "sync_needed");
+assert.equal((await share("publish", 33, 30)).status, "published");
+const askExpired = await newApproval("read");
+assert.equal((await noteOwner("decide", { id: askExpired.approvalId, decision: "once" })).status, "approved");
+const expiredRead = await readNote(askExpired.approvalId);
+assert.equal((await finishRead(expiredRead.id, 33, 30)).status, "ready");
+await db.exec("reset role");
+await db.query("update jnotes_private.chatgpt_note_job set expires_at=now()-interval '1 minute' where id=$1", [expiredRead.id]);
+assert.equal((await getNoteAction(expiredRead.id)).status, "expired");
+await db.exec("reset role");
+assert.equal(await scalar("select payload as v from jnotes_private.chatgpt_note_job where id=$1", [expiredRead.id]), null);
+
+assert.equal((await noteOwner("disable")).status, "disabled");
+assert.equal((await noteCall("list_personal_notes")).status, "disabled");
+assert.equal((await card({ action: "pair_status" })).status, 401);
+assert.ok((await noteOwner("history")).actions.some((action: any) => action.kind === "append" && action.state === "applied"));
+await db.exec("reset role");
+assert.equal(await scalar("select deleted as v from public.records where id=$1", [id]), false);
+console.log("PASS: Personal note opt-in, title projection, UI-only pairing, separate owner authorization, read/append scope, one-time retrieval, one-hour renewal, revisions, idempotent creation, expiry, revocation and access history.");
 await db.close();

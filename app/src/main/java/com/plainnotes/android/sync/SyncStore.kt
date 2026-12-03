@@ -23,6 +23,10 @@ class SyncStore(context: Context, val workspace: Workspace = Workspace.PERSONAL)
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) { error("Unsupported sync sidecar version; local files remain usable") }
     private fun Cursor.record() = Record(getString(0),getString(1),getLong(2),if(isNull(3)) null else getString(3),getInt(4)!=0,getString(5),getInt(6)!=0)
     @Synchronized fun taskRecords(): List<Record> = readableDatabase.rawQuery("SELECT local_key,id,revision,base,base_deleted,content,deleted FROM records WHERE local_key LIKE 'task:%'",null).use {c->buildList {while(c.moveToNext())add(c.record())}}
+    @Synchronized fun noteRecords(): List<Record> = readableDatabase.rawQuery(
+        "SELECT local_key,id,revision,base,base_deleted,'',deleted FROM records WHERE local_key LIKE 'note:%' AND base_deleted=0 AND base IS NOT NULL",
+        null,
+    ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.record()) } }
     @Synchronized fun linkedNotes(): List<String> = readableDatabase.rawQuery("SELECT local_key FROM records WHERE local_key LIKE 'note:%' AND deleted=0 AND base IS NOT NULL",null).use {c->buildList {while(c.moveToNext())add(c.getString(0))}}
     @Synchronized fun operation(id: String): Operation? = readableDatabase.rawQuery("SELECT op,id,expected,content,deleted,envelope FROM outbox WHERE id=?",arrayOf(id)).use {c->if(c.moveToFirst())Operation(c.getString(0),c.getString(1),c.getLong(2),c.getString(3),c.getInt(4)!=0,if(c.isNull(5))null else c.getString(5)) else null}
     @Synchronized fun hasPending(): Boolean = readableDatabase.rawQuery("SELECT EXISTS(SELECT 1 FROM outbox WHERE id NOT IN(SELECT id FROM conflicts))",null).use {it.moveToFirst();it.getInt(0)!=0}

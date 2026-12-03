@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Cloud } from "./client";
+import { ChatGptNoteSettings } from "./ChatGptNotes";
 import {
   approveChatGpt, chatGptDenial, chatGptRequestsWrite, disconnectChatGpt, refreshChatGpt, type ChatGptStatus,
 } from "./chatgptTodo";
@@ -70,5 +71,6 @@ export function ChatGptSettings({ cloud }: { cloud: Cloud }) {
     {status?.linked && <button disabled={busy} onClick={() => void manage("refresh")}>Refresh shared tasks</button>}
     {status?.grant && <button disabled={busy} onClick={() => void manage("disconnect")}>Disconnect ChatGPT</button>}
     {message && <p role="status">{message}</p>}
+    <ChatGptNoteSettings cloud={cloud} linked={status?.linked ?? false} />
   </>;
 }

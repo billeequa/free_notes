@@ -10,6 +10,8 @@ const paths = new Set([
   "/chatgpt/replace",
   "/chatgpt/revoke",
   "/chatgpt/pending",
+  "/chatgpt/notes",
+  "/chatgpt/note-card",
 ]);
 
 export async function onRequest({ request, next }) {
@@ -17,7 +19,7 @@ export async function onRequest({ request, next }) {
   if (!paths.has(url.pathname)) return next();
   if (url.origin !== production) return new Response(null, { status: 404 });
   const headers = new Headers();
-  for (const name of ["authorization", "content-type", "mcp-protocol-version"]) {
+  for (const name of ["authorization", "content-type", "mcp-protocol-version", "origin", "access-control-request-method", "access-control-request-headers"]) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }

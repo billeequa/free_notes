@@ -56,7 +56,7 @@ export function projectTasks(entries: Iterable<Entry>, cursor: number) {
     }));
 }
 
-async function send<T>(cloud: Cloud, endpoint: string, body: object): Promise<T> {
+export async function sendChatGpt<T>(cloud: Cloud, endpoint: string, body: object): Promise<T> {
   if (!chatGptAvailable(cloud)) throw Error("ChatGPT access is available on the Personal JNotes website.");
   const { data: { session } } = await cloud.api.auth.getSession();
   if (!session) throw Error("Sign back in to manage ChatGPT access.");
@@ -72,7 +72,7 @@ async function send<T>(cloud: Cloud, endpoint: string, body: object): Promise<T>
 
 export async function approveChatGpt(cloud: Cloud, oauth: Record<string, string>) {
   await cloud.refresh();
-  const { redirect } = await send<{ redirect: string }>(cloud, "approve", {
+  const { redirect } = await sendChatGpt<{ redirect: string }>(cloud, "approve", {
     oauth, projectionVersion: 2, epoch: cloud.vault.epoch, cursor: cloud.cursor, tasks: projectTasks(cloud.entries.values(), cloud.cursor),
   });
   const url = new URL(redirect);
@@ -87,7 +87,7 @@ type PendingAction = {
 };
 
 async function applyNextAction(cloud: Cloud, status: ChatGptStatus) {
-  const { action } = await send<{ action: PendingAction | null }>(cloud, "pending", { grant: status.grant });
+  const { action } = await sendChatGpt<{ action: PendingAction | null }>(cloud, "pending", { grant: status.grant });
   if (!action || action.epoch !== cloud.vault.epoch || action.grant !== status.grant) return false;
   const entry = cloud.entries.get(action.target);
   const changes: { payload: Payload; revision: number }[] = [];
@@ -136,7 +136,7 @@ export async function refreshChatGpt(cloud: Cloud) {
     const { grant, linked, cursor, highWater, projectionVersion } = status;
     if (!grant || !linked || (cursor === highWater && projectionVersion === 2) || cloud.cursor !== highWater) return;
     if ([...cloud.entries.values()].some(({ remote }) => remote.seq > highWater)) return;
-    await send(cloud, "replace", {
+    await sendChatGpt(cloud, "replace", {
       grant, epoch: cloud.vault.epoch, cursor: highWater, projectionVersion: 2,
       tasks: projectTasks(cloud.entries.values(), highWater),
     });
@@ -146,5 +146,5 @@ export async function refreshChatGpt(cloud: Cloud) {
 }
 
 export function disconnectChatGpt(cloud: Cloud) {
-  return send(cloud, "revoke", {});
+  return sendChatGpt(cloud, "revoke", {});
 }

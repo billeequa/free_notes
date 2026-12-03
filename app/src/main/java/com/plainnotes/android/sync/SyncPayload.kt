@@ -33,6 +33,8 @@ object SyncPayload {
         .put("subtype", if (n.noteType == NoteType.DOUBLE_X_DAY) "double_x_day" else "standard")
         .put("journal_date", n.journalDate?.toString() ?: JSONObject.NULL)
         .put("double_x_date", n.doubleXDate?.toString() ?: JSONObject.NULL).put("template_version", n.doubleXTemplateVersion)
+    fun newPersonalNote(id: String, title: String, body: String, created: OffsetDateTime): JSONObject =
+        common(id, "note", title, created.withNano(0), created.withNano(0)).put("body", body)
     fun task(t: TodoItem): JSONObject = common(t.id, "task", t.title, t.addedAt, t.addedAt)
         .put("description", t.description).put("completed_at", t.completedAt?.toInstant()?.toString() ?: JSONObject.NULL)
         .put("flagged", t.flagged).put("flags", JSONArray(TodoFlag.entries.filter { it in t.flags }.map { it.key }))
