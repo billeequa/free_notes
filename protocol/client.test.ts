@@ -148,7 +148,7 @@ test("repeating completion retries a lost successor reply without duplicate copi
   assert.equal(h.records.size, 2);
   const completed = (await h.client.completeTask(base))!;
   assert.ok(completed.payload.completed_at);
-  assert.equal(completed.payload.repeat_on_complete, undefined);
+  assert.equal(completed.payload.repeat_on_complete, true);
   assert.equal(h.records.size, 2);
   const successor = [...h.client.entries.values()].find(e => e.payload.id !== p.id)!;
   assert.equal(successor.payload.repeat_on_complete, true);

@@ -10,6 +10,7 @@ type AuthMode =
   | "unlock"
   | "recover"
   | "save-recovery";
+import { nextRepeatId } from "../../protocol/repeat";
 import { newPayload, type Payload } from "../../protocol/types";
 import "./style.css";
 import { WorkspaceGlyph } from "./WorkspaceGlyph";
@@ -473,9 +474,10 @@ function App() {
   const showWorkspaceSwitch = !workOnly && (workEnabled || workMode);
   function taskCard(e: Entry) {
     const p = e.payload;
+    const showsRepeat = p.repeat_on_complete || (!!p.completed_at && cloud!.entries.has(nextRepeatId(p.id)));
     const mask = p.flags.reduce(
       (n, f) => n | ({ urgent: 1, important: 2, long_term: 4 }[f] || 0),
-      p.repeat_on_complete ? 8 : 0,
+      showsRepeat ? 8 : 0,
     );
     return (
       <article
@@ -489,7 +491,7 @@ function App() {
             disabled={busy}
             onClick={() =>
               p.completed_at
-                ? void mutate(e, { ...p, completed_at: null })
+                ? void mutate(e, { ...p, completed_at: null, repeat_on_complete: false })
                 : setCompletion(p.id)
             }
           >
@@ -499,8 +501,8 @@ function App() {
             <strong>
               {p.flags.map((f) => symbols[f]).join(" ") ||
                 (p.flagged ? "⚑" : "")}{" "}
-              {p.repeat_on_complete && <>
-                <span role="img" aria-label="Repeating task" className="repeat-badge">
+              {showsRepeat && <>
+                <span role="img" aria-label={p.completed_at ? "Was repeating" : "Repeating task"} className="repeat-badge">
                   <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
                     strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M6 11V6h13m-4-4 4 4-4 4M18 13v5H5m4-4-4 4 4 4" />

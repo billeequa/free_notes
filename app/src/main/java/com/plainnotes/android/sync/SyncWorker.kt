@@ -116,7 +116,7 @@ class SyncWorker(context: Context, params: WorkerParameters): CoroutineWorker(co
                 SyncRuntime.status(c,if(hasConflicts)"Conflict — action needed" else if(store.count()>0||!reconciled)"Saved on phone — pending upload" else "Synced",workspace)
                 val pending = store.hasPending() || !reconciled
                 val refreshChatGpt = !pending && !isStopped && SyncRuntime.enabled(c) &&
-                    ChatGptTodoSync.update(api, store, cursor, hasConflicts)
+                    ChatGptTodoSync.update(api, store, cursor, hasConflicts, key!!)
                 if (pending || refreshChatGpt) SyncRuntime.schedule(c, continuation = true)
                 Result.success()
             }catch(e:CancellationException){throw e}

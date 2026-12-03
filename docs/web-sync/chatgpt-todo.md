@@ -1,15 +1,17 @@
-# Read JNotes tasks in ChatGPT
+# Connect JNotes to ChatGPT
 
-1. In **ChatGPT on the web → Plugins**, add a custom MCP server named **JNotes** with the URL `https://j4notes.pages.dev/mcp`. Select **OAuth** and **Client ID Metadata**. Install it privately in your personal workspace.
-2. When ChatGPT asks you to connect, sign in to JNotes Personal with your usual JNotes account and choose **Approve read access**.
-3. In a conversation, select **@JNotes** and ask it to list your active Personal tasks.
+1. In ChatGPT on the web, add a private custom MCP server named **JNotes** with the URL `https://j4notes.pages.dev/mcp`. Choose **OAuth** and **Client ID Metadata**.
+2. Open the JNotes connection in ChatGPT, sign in to JNotes with your usual account, and approve access.
+3. In a conversation, select **@JNotes** to list Personal tasks. Existing connections can refresh the plugin to discover the new tools. The first request to create or complete a task prompts you to approve those permissions in JNotes.
 
-The connection shares the titles, flags, and repeat status of every current and future active Personal task in list order. ChatGPT can only read this list. Task descriptions, completed tasks, deleted tasks, notes, journals, and Work records are outside the grant. Authorization expires after 90 days. To revoke it immediately and clear the shared snapshot, open **JNotes Personal → Settings → ChatGPT access → Disconnect ChatGPT**. Past conversations can still contain task titles previously returned to ChatGPT.
+The connector lists active Personal task titles, flags, creation times and repeat status. It includes the last completion time when a repeating task has a previous occurrence. Task descriptions, notes, journals, completed task details, and the Work workspace remain private to JNotes.
 
-JNotes refreshes the shared list when the updated Android app syncs or the Personal web app pulls changes. For an immediate refresh, use **Refresh shared tasks** in Personal Settings. If a newer cloud revision is pending, ChatGPT asks for sync before returning the list. Android-only changes reach ChatGPT once Web Sync uploads them.
+A create or complete request is queued. An updated Android app with Web Sync enabled, or the unlocked Personal website, applies it during normal sync. Android schedules sync on launch, after local edits, on returning to the app if it last synced more than a minute ago, and periodically when Android allows background work. The action ID lets ChatGPT check whether JNotes has applied the request. To apply a queued action sooner, sync on Android or use **Refresh shared tasks** in Personal web Settings.
+
+Authorization expires after 90 days. **JNotes Personal → Settings → ChatGPT access → Disconnect ChatGPT** revokes the grant and clears the shared snapshot and pending actions. Past conversations can still contain data returned earlier.
 
 ## Deployment
 
-Apply the `jnotes_chatgpt_todo` Supabase migration, then deploy the `chatgpt-todo` Edge Function. Existing Supabase runtime secrets supply its API credentials and the key derivation for encrypting the projection at rest. The Edge Function decrypts only this separate projection and never receives the notebook password or vault key. A service-role key rotation requires disconnecting and reconnecting to regenerate the projection with the new key.
+Apply the Supabase migrations in order, then deploy the `chatgpt-todo` Edge Function. Cloudflare Pages deploys the website and the proxy from the production branch. The Edge Function decrypts only the separate, authorized task projection and queued action content. The inbox is applied with the client-held vault key, and cloud sync commits a recurring completion and its successor together.
 
-Cloudflare Pages deploys the website and its MCP/OAuth routes from the production branch. The connector is bound to the managed JNotes Personal origin, the JNotes Supabase project, and ChatGPT's stable OAuth client and callback. Once deployed, check the OAuth discovery documents and confirm an unauthenticated MCP request receives a 401 with the protected-resource metadata URL. Run an end-to-end connection test using synthetic tasks before relying on the integration with live tasks.
+Verify OAuth discovery and the unauthenticated MCP challenge on the public Pages origin, then run the synthetic OAuth and queue flow in the SQL integration tests.
