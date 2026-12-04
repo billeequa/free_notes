@@ -7,7 +7,7 @@ const origin = "https://j4notes.pages.dev";
 const cloudOrigin = "https://aqamrwetutembtrxrfso.supabase.co";
 const callback = "https://chatgpt.com/connector_platform_oauth_redirect";
 
-export type ChatGptStatus = { grant: string | null; linked: boolean; cursor: number | null; highWater: number; canWrite: boolean; projectionVersion: number; hasPending: boolean };
+export type ChatGptStatus = { grant: string | null; linked: boolean; cursor: number | null; highWater: number; canWrite: boolean; canEdit?: boolean; projectionVersion: number; hasPending: boolean };
 
 export function chatGptAvailable(cloud: Cloud) {
   return cloud.workspace === "personal" && window.location.origin === origin &&
@@ -73,7 +73,7 @@ export async function sendChatGpt<T>(cloud: Cloud, endpoint: string, body: objec
 export async function approveChatGpt(cloud: Cloud, oauth: Record<string, string>) {
   await cloud.refresh();
   const { redirect } = await sendChatGpt<{ redirect: string }>(cloud, "approve", {
-    oauth, projectionVersion: 2, epoch: cloud.vault.epoch, cursor: cloud.cursor, tasks: projectTasks(cloud.entries.values(), cloud.cursor),
+    oauth, taskEditVersion: 1, projectionVersion: 2, epoch: cloud.vault.epoch, cursor: cloud.cursor, tasks: projectTasks(cloud.entries.values(), cloud.cursor),
   });
   const url = new URL(redirect);
   if (url.origin + url.pathname !== callback || !url.searchParams.has("code"))
@@ -82,12 +82,12 @@ export async function approveChatGpt(cloud: Cloud, oauth: Record<string, string>
 }
 
 type PendingAction = {
-  id: string; grant: string; epoch: string; kind: "create" | "complete";
-  target: string; requestedAt: string; title?: string;
+  id: string; grant: string; epoch: string; kind: "create" | "complete" | "update";
+  target: string; requestedAt: string; title?: string; description?: string;
 };
 
 async function applyNextAction(cloud: Cloud, status: ChatGptStatus) {
-  const { action } = await sendChatGpt<{ action: PendingAction | null }>(cloud, "pending", { grant: status.grant });
+  const { action } = await sendChatGpt<{ action: PendingAction | null }>(cloud, "pending", { taskEditVersion: 1, grant: status.grant });
   if (!action || action.epoch !== cloud.vault.epoch || action.grant !== status.grant) return false;
   const entry = cloud.entries.get(action.target);
   const changes: { payload: Payload; revision: number }[] = [];
@@ -97,10 +97,17 @@ async function applyNextAction(cloud: Cloud, status: ChatGptStatus) {
     else {
       const at = new Date(action.requestedAt).toISOString();
       changes.push({ revision: 0, payload: {
-        ...newPayload("task", action.title), id: action.target, created_at: at, modified_at: at, order: Date.parse(at),
+        ...newPayload("task", action.title), description: action.description ?? "", id: action.target, created_at: at, modified_at: at, order: Date.parse(at),
       } });
     }
   } else if (!entry || entry.remote.deleted || entry.payload.kind !== "task") skipped = true;
+  else if (action.kind === "update") {
+    if (entry.payload.completed_at) skipped = true;
+    else changes.push({ revision: entry.remote.revision, payload: {
+      ...entry.payload, title: action.title ?? entry.payload.title,
+      description: action.description ?? entry.payload.description,
+    } });
+  } else if (action.kind !== "complete") return false;
   else if (!entry.payload.completed_at) {
     const { completed, next } = completeRepeatingTask(entry.payload, new Date(action.requestedAt).toISOString());
     changes.push({ payload: completed, revision: entry.remote.revision });

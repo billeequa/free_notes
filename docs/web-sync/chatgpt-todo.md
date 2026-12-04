@@ -2,13 +2,20 @@
 
 1. In ChatGPT on the web, add a private custom MCP server named **JNotes** with the URL `https://j4notes.pages.dev/mcp`. Choose **OAuth** and **Client ID Metadata**.
 2. Open the JNotes connection in ChatGPT, sign in to JNotes with your usual account, and approve access.
-3. In a conversation, select **@JNotes** to list Personal tasks. Existing connections can refresh the plugin to discover the new tools. The first request to create or complete a task prompts you to approve those permissions in JNotes.
+3. In a conversation, select **@JNotes** to list Personal tasks. Existing connections can refresh the plugin to discover the new tools. The first request to create, edit, or complete a task prompts you to approve those permissions in JNotes.
 
-The connector lists active Personal task titles, flags, creation times and repeat status. It includes the last completion time when a repeating task has a previous occurrence. Task descriptions, notes, journals, completed task details, and the Work workspace remain private to JNotes.
+The connector lists active Personal task titles, flags, creation times and repeat status. It includes the last completion time when a repeating task has a previous occurrence. The task list excludes descriptions, notes, journals, completed tasks, and Work records.
 
-A create or complete request stays queued while the connection is authorized. If a task changes before a queued completion is applied, JNotes skips that request so you can confirm against the current task. An updated Android app with Web Sync enabled, or the unlocked Personal website, applies it during normal sync. Android schedules sync on launch, after local edits, on returning to the app if it last synced more than a minute ago, and periodically when Android allows background work. The action ID lets ChatGPT check whether JNotes has applied the request. To apply a queued action sooner, sync on Android or use **Refresh shared tasks** in Personal web Settings.
+A create, edit, or complete request stays queued while the connection is authorized. If a task changes before a queued edit or completion is applied, JNotes skips that request so you can confirm against the current task. An updated Android app with Web Sync enabled, or the unlocked Personal website, applies it during normal sync. Android schedules sync on launch, after local edits, on returning to the app if it last synced more than a minute ago, and periodically when Android allows background work. The action ID lets ChatGPT check whether JNotes has applied the request. To apply a queued action sooner, sync on Android or use **Refresh shared tasks** in Personal web Settings.
 
 Authorization expires after 90 days. **JNotes Personal → Settings → ChatGPT access → Disconnect ChatGPT** revokes the grant and clears the shared snapshot and pending actions. Past conversations can still contain data returned earlier.
+
+## Personal task tools
+
+- `create_personal_todo({requestId, title, description?})` queues a new task. Use a fresh UUID for each task and reuse it on retry. Title-only calls still work.
+- `list_personal_todos` returns the ID and revision for editable tasks. `update_personal_todo({taskId, revision, title?, description?})` requires at least one text field. Omit a field to preserve it or send an empty description to clear it. Titles are single-line, trimmed, and 1–500 characters. Descriptions support multiple lines and up to 10,000 characters.
+- Existing write grants can still create and complete tasks. Reconnect and approve editing to update tasks. A client that supports edits must sync to apply edits or creations carrying a description.
+- Check `get_personal_todo_action({actionId})` after queuing. If an edit is skipped because the task changed, list it again before requesting another edit.
 
 ## Deployment
 

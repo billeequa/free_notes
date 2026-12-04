@@ -28,7 +28,7 @@ internal object ChatGptTodoSync {
             if (cursor != highWater || store.meta("floor", "0").toLong() > cursor) return false
 
             if (status.optBoolean("canWrite") && status.optBoolean("hasPending")) {
-                val action = JSONObject(api.request(function + "pending", JSONObject().put("grant", grant)))
+                val action = JSONObject(api.request(function + "pending", JSONObject().put("grant", grant).put("taskEditVersion", 1)))
                     .optJSONObject("action")
                 if (action != null && action.getString("grant") == grant && action.getString("epoch") == store.meta("epoch")) {
                     if (apply(api, store, action, cursor, key)) return true
@@ -83,13 +83,21 @@ internal object ChatGptTodoSync {
         val synced = record?.takeUnless { it.baseDeleted }?.base?.let(::JSONObject)
         val at = OffsetDateTime.parse(action.getString("requestedAt")).truncatedTo(ChronoUnit.MILLIS)
         val changes = mutableListOf<Pair<TodoItem, Long>>()
+        var edited: JSONObject? = null
         val skipped = when (action.getString("kind")) {
             "create" -> {
                 if (record != null) true
                 else {
-                    changes += TodoItem(id = target, title = action.getString("title"), addedAt = at) to 0L
+                    changes += TodoItem(id = target, title = action.getString("title"), description = action.optString("description", ""), addedAt = at) to 0L
                     false
                 }
+            }
+            "update" -> if (synced == null || synced.getString("kind") != "task" || !synced.isNull("completed_at")) true else {
+                for (field in listOf("title", "description")) {
+                    if (action.has(field)) synced.put(field, action.getString(field))
+                }
+                edited = synced
+                false
             }
             "complete" -> if (record == null || synced == null || synced.getString("kind") != "task") true else {
                 val original = SyncPayload.todo(synced)
@@ -103,12 +111,15 @@ internal object ChatGptTodoSync {
             else -> return false
         }
         val envelopes = JSONArray()
-        for ((task, revision) in changes) {
+        val payloads = changes.map { (task, revision) -> SyncPayload.task(task) to revision }.toMutableList()
+        edited?.let { payloads += it to requireNotNull(record).revision }
+        for ((json, revision) in payloads) {
+            val id = json.getString("id")
             val aad = SyncCrypto.aad(store.meta("deployment"), store.meta("owner"), store.meta("key_id"),
-                task.id, revision + 1, false)
-            val payload = SyncPayload.canonical(SyncPayload.task(task)).toByteArray(Charsets.UTF_8)
+                id, revision + 1, false)
+            val payload = SyncPayload.canonical(json).toByteArray(Charsets.UTF_8)
             val envelope = SyncCrypto.seal(key, store.meta("key_id"), payload, aad)
-            envelopes.put(JSONObject().put("id", task.id).put("revision", revision).put("envelope", envelope))
+            envelopes.put(JSONObject().put("id", id).put("revision", revision).put("envelope", envelope))
         }
         val result = JSONObject(api.rpc("chatgpt_apply_task_action", JSONObject()
             .put("p_grant", action.getString("grant"))
