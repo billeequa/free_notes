@@ -1,7 +1,5 @@
-# JNotes 1.11.0
+# JNotes 1.11.1
 
-- Enable ChatGPT access to Personal note titles and new note creation in the Personal website’s settings.
-- Approve **Read only** or **Read + write (append only)** for a specific note. Choose one use or one hour, and end access from JNotes.
-- Android Web Sync can process approved reads and encrypted note writes. Work and journal access are outside the integration.
+Create Personal tasks with an optional description through ChatGPT. After approving edit access, you can also change the title or description of an active Personal task. JNotes skips queued edits if the task has changed.
 
-Install the signed jnotes-37.apk over your existing installation to keep your notes, tasks, folders, and reading positions.
+Install the signed jnotes-38.apk over your current installation to update Android sync.

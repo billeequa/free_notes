@@ -4,6 +4,10 @@ import assert from "node:assert/strict";
 import { createHandler, HttpError, issuer, resource, scope } from "../functions/chatgpt-todo/handler.ts";
 import { appendNoteText } from "../../web/src/chatgptNotes.ts";
 import { restoreSQL } from "../../server/restore-encrypted-export.mjs";
+import { refreshChatGpt } from "../../web/src/chatgptTodo.ts";
+import type { Cloud, Entry } from "../../web/src/client.ts";
+import { decodeJSON, open } from "../../protocol/crypto.ts";
+import { newPayload, recordAAD, type Payload } from "../../protocol/types.ts";
 const db = new PGlite();
 await db.exec(`
  create role anon;create role authenticated;create role service_role;create schema auth;
@@ -353,7 +357,7 @@ assert.equal(tokens.scope, scope);
 assert.equal((await post("/chatgpt/token", "", exchange)).status, 400);
 const listed = await (await rpcCall(tokens.access_token, "tools/list")).json();
 assert.deepEqual(listed.result.tools.map((tool: { name: string }) => tool.name), [
-  "list_personal_todos", "create_personal_todo", "complete_personal_todo", "get_personal_todo_action",
+  "list_personal_todos", "create_personal_todo", "update_personal_todo", "complete_personal_todo", "get_personal_todo_action",
   "list_personal_notes", "create_personal_note", "request_personal_note_access", "get_personal_note_access",
   "read_personal_note", "append_personal_note", "get_personal_note_action", "begin_jnotes_card_pairing",
 ]);
@@ -396,7 +400,7 @@ assert.equal(await scalar("select count(*)::int as v from jnotes_private.chatgpt
 console.log("PASS: ChatGPT consent, PKCE, audience, token rotation, scope, stale snapshots and revocation.");
 const richApproval = await post("/chatgpt/approve", ownerBearer, {
   oauth: { ...oauth, scope: scope + " tasks:write" },
-  projectionVersion: 2, epoch: restoredPersonalEpoch, cursor: 27,
+  taskEditVersion: 1, projectionVersion: 2, epoch: restoredPersonalEpoch, cursor: 27,
   tasks: [{
     id, revision: 27, title: "Recurring example", flags: [], repeating: true,
     createdAt: "2026-11-25T10:00:00Z", lastCompletedAt: "2026-11-25T10:00:00Z",
@@ -412,9 +416,83 @@ const callAction = async (name: string, args: object) =>
   (await (await rpcCall(writeToken.access_token, "tools/call", { name, arguments: args })).json()).result.structuredContent;
 const richList = await callAction("list_personal_todos", {});
 assert.deepEqual(richList.tasks, [{
-  id, title: "Recurring example", flags: [], repeating: true,
+  id, revision: 27, title: "Recurring example", flags: [], repeating: true,
   createdAt: "2026-11-25T10:00:00.000Z", lastCompletedAt: "2026-11-25T10:00:00.000Z",
 }]);
+// Exercise MCP, the encrypted inbox, and the unlocked web sync consumer together.
+await db.exec("begin");
+const previousFetch = globalThis.fetch;
+const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+try {
+  Object.defineProperty(globalThis, "window", { configurable: true, value: { location: { origin: issuer } } });
+  globalThis.fetch = async (url, init) => handler(new Request(issuer + url, init));
+  const original = { ...newPayload("task", "Recurring example"), id, description: "Old text",
+    flags: ["important"], repeat_on_complete: true, order: 123 };
+  const entries = new Map([[id, { payload: original, remote: { revision: 27, seq: 27, deleted: false } } as Entry]]);
+  const fixture = {
+    workspace: "personal", config: { supabase_url: "https://aqamrwetutembtrxrfso.supabase.co" },
+    api: { auth: { getSession: async () => ({ data: { session: { access_token: ownerBearer } } }) } },
+    entries, key: new Uint8Array(32), owner, device, cursor: 27, bootstrap: { deployment_id: "fixture" },
+    vault: { epoch: restoredPersonalEpoch, key_id: key }, pending: new Map(), conflicts: new Map(),
+    async rpc(name: string, args: any) {
+      await as("authenticated", owner, session);
+      if (name === "chatgpt_todo_status") return scalar("select chatgpt_todo_status() as v");
+      assert.equal(name, "chatgpt_apply_task_action");
+      return scalar("select chatgpt_apply_task_action($1,$2,$3,$4,$5,$6,$7) as v",
+        [args.p_grant,args.p_action,args.p_epoch,args.p_cursor,args.p_device,JSON.stringify(args.p_changes),args.p_skipped]);
+    },
+    async refresh() {
+      const feed = await scalar("select get_changes($1,$2,100) as v", [restoredPersonalEpoch, this.cursor]);
+      for (const remote of feed.changes) {
+        const aad = recordAAD("fixture", owner, key, remote.id, remote.revision, false);
+        const payload = decodeJSON<Payload>(await open(this.key, remote.envelope, aad));
+        entries.set(remote.id, { payload, remote });
+        this.cursor = remote.seq;
+      }
+    },
+  };
+  const sync = () => refreshChatGpt(fixture as unknown as Cloud);
+  const createdId = crypto.randomUUID();
+  const description = "First line\nSecond line";
+  const created = await callAction("create_personal_todo", { requestId: createdId, title: "New", description });
+  const grant = (await fixture.rpc("chatgpt_todo_status", {})).grant;
+  assert.equal((await (await post("/chatgpt/pending", ownerBearer, { grant })).json()).action, null);
+  await sync();
+  assert.equal(entries.get(createdId)?.payload.description, description);
+  assert.equal((await callAction("get_personal_todo_action", { actionId: created.actionId })).status, "applied");
+  const editArgs = { taskId: id, revision: 27 };
+  for (const invalid of [editArgs, { ...editArgs, title: " " }, { ...editArgs, description: null },
+    { ...editArgs, title: "Changed", flags: [] }]) {
+    const response = await (await rpcCall(writeToken.access_token, "tools/call", {
+      name: "update_personal_todo", arguments: invalid,
+    })).json();
+    assert.equal(response.error.code, -32602);
+  }
+  await db.exec("reset role");
+  await db.query("update jnotes_private.chatgpt_todo set can_edit=false where grant_id=$1", [grant]);
+  assert.match((await callAction("update_personal_todo", { ...editArgs, title: "Denied" })).message, /approve/i);
+  await db.exec("reset role");
+  await db.query("update jnotes_private.chatgpt_todo set can_edit=true where grant_id=$1", [grant]);
+  const updated = await callAction("update_personal_todo", { ...editArgs, description: "" });
+  // The fixture transaction gives both requests the same PostgreSQL now().
+  await db.exec("reset role");
+  await db.query("update jnotes_private.chatgpt_task_action set requested_at=now()-interval '1 second' where id=$1", [updated.actionId]);
+  const concurrent = await callAction("update_personal_todo", { ...editArgs, title: "Concurrent" });
+  assert.equal((await (await post("/chatgpt/pending", ownerBearer, { grant })).json()).action, null);
+  await sync();
+  assert.deepEqual(entries.get(id)?.payload, { ...original, description: "" });
+  await sync();
+  assert.equal((await callAction("get_personal_todo_action", { actionId: updated.actionId })).status, "applied");
+  assert.equal((await callAction("get_personal_todo_action", { actionId: concurrent.actionId })).status, "skipped");
+  await callAction("update_personal_todo", { taskId: id, revision: 28, title: "Renamed" });
+  await sync();
+  assert.deepEqual(entries.get(id)?.payload, { ...original, title: "Renamed", description: "" });
+} finally {
+  globalThis.fetch = previousFetch;
+  if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
+  else Reflect.deleteProperty(globalThis, "window");
+  await db.exec("rollback");
+}
 const createArgs = { requestId: crypto.randomUUID(), title: "A new task from ChatGPT" };
 const create = await callAction("create_personal_todo", createArgs);
 assert.equal(create.status, "queued");
