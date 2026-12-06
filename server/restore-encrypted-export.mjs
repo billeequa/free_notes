@@ -52,7 +52,12 @@ export function restoreSQL(archive) {
   perform jnotes_private.check_envelope(v->'recovery_envelope',(v->>'key_id')::uuid);
   insert into public.vaults(owner_uid,key_id,password_envelope,recovery_envelope,staged_envelope,transition_id) values(u,(v->>'key_id')::uuid,v->'password_envelope',v->'recovery_envelope',nullif(v->'staged_envelope','null'),nullif(v->>'transition_id','null')::uuid);
   for e in select value from jsonb_array_elements(a->'changes') loop
-   perform jnotes_private.check_envelope(e->'envelope',(v->>'key_id')::uuid);
+   if e->'envelope'->>'protocol_version'='2' then
+    if coalesce(a->>'workspace','personal')<>'personal' then raise exception 'INVALID_DIRECT_WORK_RECORD'; end if;
+    perform jnotes_private.check_direct_record(e->'envelope',(v->>'key_id')::uuid);
+   else
+    perform jnotes_private.check_envelope(e->'envelope',(v->>'key_id')::uuid);
+   end if;
    if (e->>'revision')::bigint<>coalesce((select revision from public.records where owner_uid=u and id=(e->>'id')::uuid),0)+1 then raise exception 'INVALID_HISTORY_CHAIN'; end if;
    insert into public.record_history(owner_uid,id,revision,seq,envelope,deleted,op_id,device_id) values(u,(e->>'id')::uuid,(e->>'revision')::bigint,(e->>'seq')::bigint,e->'envelope',(e->>'deleted')::boolean,(e->>'op_id')::uuid,'00000000-0000-4000-8000-000000000000');
    insert into public.records values(u,(e->>'id')::uuid,(e->>'revision')::bigint,(e->>'seq')::bigint,e->'envelope',(e->>'deleted')::boolean)

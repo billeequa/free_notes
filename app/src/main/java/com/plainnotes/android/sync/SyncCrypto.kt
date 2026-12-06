@@ -2,11 +2,14 @@ package com.plainnotes.android.sync
 
 import org.bouncycastle.crypto.generators.Argon2BytesGenerator
 import org.bouncycastle.crypto.params.Argon2Parameters
+import org.bouncycastle.crypto.params.X25519PrivateKeyParameters
+import org.bouncycastle.crypto.params.X25519PublicKeyParameters
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import java.time.Instant
 import javax.crypto.Cipher
 import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
@@ -53,11 +56,60 @@ object SyncCrypto {
     fun open(key: ByteArray, envelope: JSONObject, aad: String): ByteArray {
         require(envelope.getInt("protocol_version") == 1 && envelope.getString("algorithm") == "A256GCM")
         require(envelope.getString("key_id") == JSONArray(aad).getString(4))
+        return openGcm(key, envelope, aad)
+    }
+
+    private fun openGcm(key: ByteArray, envelope: JSONObject, aad: String): ByteArray {
         val nonce = unb64(envelope.getString("nonce")).also { require(it.size == 12) }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
         cipher.updateAAD(aad.toByteArray(Charsets.UTF_8))
         return cipher.doFinal(unb64(envelope.getString("ciphertext_with_tag")))
+    }
+
+    private fun directKey(key: ByteArray): X25519PrivateKeyParameters {
+        val seed = expand(key, "chatgpt-write/x25519")
+        return try { X25519PrivateKeyParameters(seed, 0) } finally { seed.fill(0) }
+    }
+
+    internal fun chatGptPublicKey(key: ByteArray) = b64(directKey(key).generatePublicKey().encoded)
+
+    internal fun openRecord(key: ByteArray, record: JSONObject, deployment: String, owner: String, keyId: String): JSONObject {
+        val id = record.getString("id")
+        val envelope = record.getJSONObject("envelope")
+        fun openLegacy(r: JSONObject) = JSONObject(String(open(key, r.getJSONObject("envelope"),
+            aad(deployment, owner, keyId, r.getString("id"), r.getLong("revision"), r.getBoolean("deleted"))), Charsets.UTF_8))
+        if (envelope.getInt("protocol_version") == 1) return SyncPayload.validate(openLegacy(record), id)
+        require(!deployment.endsWith("/work"))
+        val privateKey = directKey(key)
+        fun openDirect(r: JSONObject, source: JSONObject? = null): JSONObject {
+            val e = r.getJSONObject("envelope")
+            require(e.getInt("protocol_version") == 2 && e.getString("algorithm") == "X25519-HKDF-SHA256-A256GCM" &&
+                e.getString("key_id") == keyId)
+            val ephemeral = unb64(e.getString("ephemeral_key")).also { require(it.size == 32) }
+            val shared = ByteArray(32)
+            val aes = try {
+                privateKey.generateSecret(X25519PublicKeyParameters(ephemeral, 0), shared, 0)
+                expand(shared, "chatgpt-write/envelope")
+            } finally { shared.fill(0) }
+            val context = JSONArray(listOf("jnotes.direct", 2, deployment, owner, keyId, r.getString("id"),
+                r.getLong("revision"), r.getBoolean("deleted"), source?.getString("id"), source?.getLong("revision"),
+                source?.getBoolean("deleted"))).toString()
+            return try { JSONObject(String(openGcm(aes, e, context), Charsets.UTF_8)) } finally { aes.fill(0) }
+        }
+        val source = envelope.optJSONObject("source")
+        val body = openDirect(record, source)
+        if (source == null) return SyncPayload.validate(body, id)
+        val base = if (source.getJSONObject("envelope").getInt("protocol_version") == 1) openLegacy(source) else openDirect(source)
+        val task = SyncPayload.validate(base, source.getString("id"))
+        require(task.getString("kind") == "task" && !source.getBoolean("deleted") && (source.getString("id") == id || body.has("createdAt")))
+        task.put("id", id).put("completed_at", if (body.has("completedAt")) body.getString("completedAt") else JSONObject.NULL)
+        if (body.has("createdAt")) {
+            val created = body.getString("createdAt")
+            task.put("created_at", created).put("modified_at", created).put("order", Instant.parse(created).toEpochMilli())
+        }
+        if (body.has("completedAt")) task.put("modified_at", body.getString("completedAt"))
+        return SyncPayload.validate(task, id)
     }
     fun recoveryCode(secret: ByteArray = random()): String {
         require(secret.size == 32)

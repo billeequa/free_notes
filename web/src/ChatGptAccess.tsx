@@ -72,6 +72,7 @@ export function ChatGptSettings({ cloud }: { cloud: Cloud }) {
       ? status.cursor === status.highWater ? status.canWrite ? "Connected · can create and complete tasks" : "Connected · read-only" : "Connected · awaiting the latest sync"
       : status?.grant ? "Waiting for ChatGPT to finish connecting" : status ? "Disconnected" : "Checking connection…"}</p>
     {!status?.linked && <p>In ChatGPT on the web, add the custom MCP server <code>{window.location.origin}/mcp</code> with OAuth and Client ID Metadata.</p>}
+    {status?.linked && status.directSaves === false && <p>After Android 1.13 syncs once, ChatGPT can save task changes and new notes while your devices are offline.</p>}
     {status?.linked && !status.canWrite && <p>To enable changes, refresh the JNotes plugin in ChatGPT and request a task action.</p>}
     {status?.linked && <button disabled={busy} onClick={() => void manage("refresh")}>Refresh shared tasks</button>}
     {status?.grant && <button disabled={busy} onClick={() => void manage("disconnect")}>Disconnect ChatGPT</button>}

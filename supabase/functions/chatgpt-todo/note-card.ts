@@ -116,11 +116,20 @@ export const cardHtml = String.raw`<!doctype html>
         const result = window.openai?.callTool
           ? await window.openai.callTool(name, args)
           : await call("tools/call", { name, arguments: args });
-        const status = (result?.structuredContent || result?.mcp_tool_result?.structuredContent ||
-          result?.call_tool_result?.structuredContent)?.status;
+        const response = result?.structuredContent || result?.mcp_tool_result?.structuredContent || result?.call_tool_result?.structuredContent;
+        const status = response?.status;
         if (status === "busy") {
           $("status").textContent = "JNotes is busy. Try again after it syncs.";
-        } else show(status);
+        } else {
+          show(status);
+          if (request.approvalKind === "trash" && status === "approved" && Array.isArray(response.items)) {
+            const applied = response.items.filter((item) => item.status === "applied").length;
+            const skipped = response.items.filter((item) => item.status === "skipped").length;
+            const queued = response.items.length - applied - skipped;
+            $("status").textContent = [applied && "Moved " + applied + " to Trash.", skipped && "Skipped " + skipped + " changed tasks.",
+              queued && queued + " waiting to sync."].filter(Boolean).join(" ") || "Trash request approved.";
+          }
+        }
         if (decision === "allow" && status === "approved") {
           const message = "I approved the JNotes request in the card. Continue with my original request.";
           if (window.openai?.sendFollowUpMessage) void window.openai.sendFollowUpMessage({ prompt: message });

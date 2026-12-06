@@ -14,6 +14,14 @@ Envelope JSON: `protocol_version:1`, `key_id`, `algorithm:"A256GCM"`, `nonce`, `
 
 - Record: `["jnotes.record",1,deployment_id,owner_uid,key_id,record_id,revision,deleted]`
 - Vault: `["jnotes.vault",1,deployment_id,owner_uid,key_id,"password",0,false]`
+
+### Personal records saved through ChatGPT
+
+Android 1.13 derives an X25519 private seed from the Personal vault key with the HKDF label `jnotes.v1/chatgpt-write/x25519`. It registers the raw 32-byte public key against the current vault and epoch. The private seed stays on the device, and a restored client can derive it from the same vault key.
+
+The Edge Function encrypts a new Personal record or a task-state change with a fresh ephemeral X25519 key. HKDF-SHA256 with a zero 32-byte salt and the label `jnotes.v1/chatgpt-write/envelope` derives the AES-256-GCM key from the shared secret. The v2 envelope has the usual ciphertext, nonce, and key ID fields, the algorithm `X25519-HKDF-SHA256-A256GCM`, and the raw public `ephemeral_key` in canonical padded Base64. The additional data is the compact JSON array `["jnotes.direct",2,deployment_id,owner_uid,key_id,record_id,revision,deleted,source_id,source_revision,source_deleted]`, with nulls in the last three fields for a new record.
+
+A task-state change includes a `source` with the original record identity and encrypted base envelope. The new ciphertext carries the completion time and, for recurring successors, the creation time that determines their order. Clients decrypt the source with its original context, then apply the authenticated state change. Repeated completions keep the same source instead of nesting revisions. The database checks the live grant, job, source revision, and account cursor in the same transaction that writes history and advances the shared projections.
 - Recovery: same vault array with `"recovery"` instead of `"password"`.
 
 Work record AAD uses `deployment_id + "/work"`. Its compact JSON must escape forward slashes as `\/`, matching Android's `org.json.JSONStringer`; JSON-equivalent strings with different bytes produce different GCM tags. Browser encryption now uses those Android-compatible bytes. Browser decryption also accepts the old web-only unescaped encoding of the exact same Work AAD. Neither encoding changes the namespace, owner, key, record, revision or deletion flag. Personal and vault AAD stay byte-for-byte unchanged. `work-vectors.json` is an independently generated fixed Work vector checked by both browser tests and Android's actual JSON serializer.

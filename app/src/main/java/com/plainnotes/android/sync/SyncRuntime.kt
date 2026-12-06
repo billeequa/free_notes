@@ -215,8 +215,7 @@ object SyncRuntime {
             for(record in s.records()) {
                 val r=remote[record.id]
                 if(r==null)s.resetBase(record.id) else {
-                    val plain=SyncCrypto.open(key,r.getJSONObject("envelope"),SyncCrypto.aad(workspace.recordDeployment(s.meta("deployment")),s.meta("owner"),s.meta("key_id"),record.id,r.getLong("revision"),r.getBoolean("deleted")))
-                    val payload=SyncPayload.validate(JSONObject(String(plain,Charsets.UTF_8)),record.id)
+                    val payload=SyncCrypto.openRecord(key,r,workspace.recordDeployment(s.meta("deployment")),s.meta("owner"),s.meta("key_id"))
                     val phone=JSONObject(record.content)
                     s.accept(record.id,record.local,r,payload,phone,record.deleted)
                     if(SyncPayload.canonical(payload)!=record.content||r.getBoolean("deleted")!=record.deleted)s.conflict(record.id,phone,record.deleted,r,payload)

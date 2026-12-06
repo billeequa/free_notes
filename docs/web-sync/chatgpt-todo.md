@@ -14,7 +14,9 @@ JNotes verifies the note revision before a write. When you edit the note in JNot
 
 Task creation and completion use the connection's task write permission. To move tasks to Trash, review the exact items in the card and select **Move to Trash**. JNotes skips any item that changed since review. Moving a recurring task to Trash stops future occurrences until you restore it and preserves completed occurrences. Use **Restore from Trash** on the Personal website.
 
-An unlocked Personal website or Android 1.12.0 with Web Sync applies the new edit and Trash actions. Android schedules sync on launch, after local edits, on return to the app, and periodically as Android allows. Open the app or the unlocked website to apply a pending action sooner.
+Android 1.13 registers a public encryption key during its first Personal sync after the update. After registration, ChatGPT can save new Personal notes, create and complete tasks, and apply approved Trash actions while all devices are offline. JNotes supplies the existing encrypted task content to the Android and web readers so that private descriptions are preserved, including on recurring successors. JNotes sync downloads the committed revisions during ordinary use. Update any other Android installations before registering this capability so they can read the new revisions.
+
+Reading and editing an existing note still uses an unlocked Personal website or an Android app sync. Android schedules sync on launch, after local edits, on return to the app, and periodically as Android allows.
 
 ## Deployment
 
