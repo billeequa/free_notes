@@ -35,7 +35,11 @@ internal object ChatGptTodoSync {
                 }
             }
 
-            if (status.getLong("cursor") == highWater && status.optInt("projectionVersion") == 2) return false
+            val registerDirectKey = status.has("directSaves") && !status.getBoolean("directSaves")
+            if (status.getLong("cursor") == highWater && status.optInt("projectionVersion") == 2) {
+                if (registerDirectKey) enableDirectSaves(api, store, key)
+                return false
+            }
             val records = store.taskRecords().mapNotNull { record ->
                 record.base?.let { record to JSONObject(it) }
             }
@@ -67,6 +71,7 @@ internal object ChatGptTodoSync {
                 .put("grant", grant)
                 .put("projectionVersion", 2)
                 .put("tasks", projection))
+            if (registerDirectKey) enableDirectSaves(api, store, key)
             false
         } catch (_: IOException) {
             false
@@ -75,6 +80,13 @@ internal object ChatGptTodoSync {
         } catch (_: DateTimeParseException) {
             false
         }
+    }
+
+    private fun enableDirectSaves(api: SyncApi, store: SyncStore, key: ByteArray) {
+        api.rpc("chatgpt_enable_direct_saves", JSONObject()
+            .put("p_epoch", store.meta("epoch"))
+            .put("p_key_id", store.meta("key_id"))
+            .put("p_public_key", SyncCrypto.chatGptPublicKey(key)))
     }
 
     private fun apply(api: SyncApi, store: SyncStore, action: JSONObject, cursor: Long, key: ByteArray): Boolean {

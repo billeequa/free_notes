@@ -1,3 +1,5 @@
+import type { DirectEnvelope } from "../supabase/functions/chatgpt-todo/direct-crypto";
+
 export type Kind = "note" | "journal" | "task";
 export interface Payload {
   id: string;
@@ -45,7 +47,7 @@ export interface Remote {
   id: string;
   revision: number;
   seq: number;
-  envelope: Envelope;
+  envelope: Envelope | DirectEnvelope;
   deleted: boolean;
 }
 export type AAD = [

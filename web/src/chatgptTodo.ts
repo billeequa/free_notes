@@ -8,7 +8,7 @@ const origin = "https://j4notes.pages.dev";
 const cloudOrigin = "https://aqamrwetutembtrxrfso.supabase.co";
 const callback = "https://chatgpt.com/connector_platform_oauth_redirect";
 
-export type ChatGptStatus = { grant: string | null; linked: boolean; cursor: number | null; highWater: number; canWrite: boolean; projectionVersion: number; hasPending: boolean };
+export type ChatGptStatus = { grant: string | null; linked: boolean; cursor: number | null; highWater: number; canWrite: boolean; projectionVersion: number; hasPending: boolean; directSaves?: boolean };
 
 export function chatGptAvailable(cloud: Cloud) {
   return cloud.workspace === "personal" && window.location.origin === origin &&

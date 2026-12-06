@@ -56,11 +56,8 @@ class SyncWorker(context: Context, params: WorkerParameters): CoroutineWorker(co
                 require(repo.rootFolderUri().first()?.toString()==store.meta("root_uri")){"Notes folder differs; relink before syncing"}
                 repo.recoverSyncApplies(store);val reconciled=repo.reconcileForSync(store)
                 val deadline=System.currentTimeMillis()+30000;var applied=false;var count=0;var bytes=0
-                fun decrypt(r:JSONObject):JSONObject {
-                    val id=r.getString("id")
-                    val aad=SyncCrypto.aad(workspace.recordDeployment(store.meta("deployment")),store.meta("owner"),store.meta("key_id"),id,r.getLong("revision"),r.getBoolean("deleted"))
-                    return SyncPayload.validate(JSONObject(String(SyncCrypto.open(key!!,r.getJSONObject("envelope"),aad),Charsets.UTF_8)),id)
-                }
+                fun decrypt(r:JSONObject):JSONObject = SyncCrypto.openRecord(key!!,r,workspace.recordDeployment(store.meta("deployment")),
+                    store.meta("owner"),store.meta("key_id"))
                 suspend fun acceptRemote(remote:JSONObject) {
                     val id=remote.getString("id");val payload=decrypt(remote);val record=store.record(id)
                     if(record!=null && record.revision>=remote.getLong("revision"))return

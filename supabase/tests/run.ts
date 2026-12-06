@@ -4,6 +4,11 @@ import assert from "node:assert/strict";
 import { createHandler, HttpError, issuer, resource, scope } from "../functions/chatgpt-todo/handler.ts";
 import { appendNoteText } from "../../web/src/chatgptNotes.ts";
 import { restoreSQL } from "../../server/restore-encrypted-export.mjs";
+import { decodeRecord } from "../../protocol/direct.ts";
+import { expand, jsonBytes, seal } from "../../protocol/crypto.ts";
+import { newPayload, recordAAD } from "../../protocol/types.ts";
+import { nextRepeatId } from "../../protocol/repeat.ts";
+import { encodeDirectBytes, importDirectPrivateKey } from "../functions/chatgpt-todo/direct-crypto.ts";
 const db = new PGlite();
 await db.exec(`
  create role anon;create role authenticated;create role service_role;create schema auth;
@@ -301,6 +306,10 @@ const handler = createHandler(async (name, params, authorization) => {
   if (name === "chatgpt_trash_operation" && authorization === "Bearer synthetic-service-key") {
     await as("service_role");
     return await scalar("select chatgpt_trash_operation($1,$2) as v", [params.action, params.p]);
+  }
+  if (name === "chatgpt_direct_save" && authorization === "Bearer synthetic-service-key") {
+    await as("service_role");
+    return await scalar("select chatgpt_direct_save($1,$2) as v", [params.p_action, params.p]);
   }
   if (name !== "chatgpt_todo_status" || authorization !== "Bearer " + ownerBearer) throw new HttpError(401);
   await as("authenticated", owner, session);
@@ -712,4 +721,72 @@ assert.deepEqual((await noteCall("get_personal_todo_trash", { approvalId: second
 ]);
 assert.equal(await taskPending(), null);
 console.log("PASS: one card decision for exact Trash targets, duplicate isolation, stale revisions, idempotency, and restore.");
+
+// Test server commits in a connector session with no client applying its job queue.
+const master = new Uint8Array(32).fill(9);
+const seed = expand(master, "chatgpt-write/x25519");
+const privateKey = await importDirectPrivateKey(seed);
+seed.fill(0);
+const point = new Uint8Array(32);
+point[0] = 9;
+const pointKey = await crypto.subtle.importKey("raw", point, "X25519", false, []);
+const writeKey = encodeDirectBytes(new Uint8Array(await crypto.subtle.deriveBits({ name: "X25519", public: pointKey }, privateKey, 256)));
+await as("authenticated", other, otherSession);
+await denied("select chatgpt_enable_direct_saves($1,$2,$3)", [restoredPersonalEpoch, key, writeKey]);
+await as("authenticated", owner, session);
+await denied("select chatgpt_direct_save('prepare','{}')");
+await scalar("select chatgpt_enable_direct_saves($1,$2,$3) as v", [restoredPersonalEpoch, key, writeKey]);
+assert.equal((await scalar("select chatgpt_todo_status() as v")).directSaves, true);
+const stableTask = { ...newPayload("task", "Encrypted recurring task"), description: "Private description with slash / and emoji 🧪", repeat_on_complete: true };
+const identity = { deployment: bootstrap.deployment_id, owner, keyId: key };
+const encryptedTask = await seal(master, key, jsonBytes(stableTask), recordAAD(identity.deployment, owner, key, stableTask.id, 1, false));
+const taskSeed = await scalar("select commit_operation($1,0,$2,$3,$4,0,$5,false) as v", [
+  restoredPersonalEpoch, crypto.randomUUID(), device, stableTask.id, encryptedTask,
+]);
+assert.equal(taskSeed.status, "OK");
+assert.equal((await post("/chatgpt/replace", ownerBearer, {
+  grant: noteGrant, epoch: restoredPersonalEpoch, cursor: taskSeed.seq, projectionVersion: 2,
+  tasks: [{ ...task(stableTask.id, 1, true), title: stableTask.title, createdAt: stableTask.created_at }],
+})).status, 200);
+assert.equal((await noteOwner("publish", { grant: noteGrant, cursor: taskSeed.seq, epoch: restoredPersonalEpoch, notes: [] })).status, "published");
+
+const directTaskRequest = { requestId: crypto.randomUUID(), title: "Server-saved task" };
+const directTask = await noteCall("create_personal_todo", directTaskRequest);
+assert.equal(directTask.status, "applied");
+assert.equal((await noteCall("create_personal_todo", directTaskRequest)).actionId, directTask.actionId);
+const directNoteRequest = { requestId: crypto.randomUUID(), title: "Server-saved note", body: "Body saved with owner-only encryption." };
+const directNote = await noteCall("create_personal_note", directNoteRequest);
+assert.equal(directNote.status, "applied");
+assert.equal((await noteCall("create_personal_note", directNoteRequest)).noteId, directNote.noteId);
+assert.deepEqual((await noteCall("list_personal_notes")).notes, [{ id: directNote.noteId, title: directNoteRequest.title }]);
+assert.deepEqual((await noteCall("list_personal_todos")).tasks.map((item: any) => item.id), [stableTask.id, directTaskRequest.requestId]);
+
+const directComplete = await noteCall("complete_personal_todo", { taskId: stableTask.id });
+assert.equal(directComplete.status, "applied");
+assert.equal((await noteCall("complete_personal_todo", { taskId: stableTask.id })).actionId, directComplete.actionId);
+const firstSuccessor = nextRepeatId(stableTask.id);
+const secondSuccessor = nextRepeatId(firstSuccessor);
+assert.equal((await noteCall("complete_personal_todo", { taskId: firstSuccessor })).status, "applied");
+const directTrashId = crypto.randomUUID();
+const directTrash = await trash(directTrashId, [secondSuccessor, directTaskRequest.requestId]);
+assert.equal(directTrash.result.structuredContent.status, "pending");
+const directTrashDecision = await decide(directTrashId, directTrash.result._meta.jnotesCardToken, "trash");
+assert.deepEqual(directTrashDecision.result.structuredContent.items.map((item: any) => item.status), ["applied", "applied"]);
+assert.deepEqual((await noteCall("list_personal_todos")).tasks, []);
+assert.equal((await noteCall("list_personal_notes")).notes[0].id, directNote.noteId);
+await as("authenticated", owner, session);
+const directPage = await scalar("select get_changes($1,$2,50) as v", [restoredPersonalEpoch, taskSeed.seq]);
+assert.equal(directPage.changes.length, 8, "a retry does not allocate an extra revision");
+for (const remote of directPage.changes) {
+  assert.doesNotMatch(JSON.stringify(remote.envelope), /Server-saved|owner-only encryption|Private description/);
+  const record = await decodeRecord(master, identity, remote);
+  if (remote.id === directNote.noteId) assert.equal(record.body, directNoteRequest.body);
+  else if (remote.id === directTaskRequest.requestId) assert.equal(record.title, directTaskRequest.title);
+  else assert.equal(record.description, stableTask.description);
+}
+const finalTask = directPage.changes.find((remote: any) => remote.id === secondSuccessor && remote.deleted);
+assert.equal(finalTask.envelope.source.id, stableTask.id, "successors keep a bounded copy of the original ciphertext");
+assert.equal((await decodeRecord(master, identity, finalTask)).completed_at, null);
+await assert.rejects(decodeRecord(master, identity, { ...finalTask, deleted: false }));
+console.log("PASS: server saves, duplicate retries, recurring task continuations, immediate Trash, shared projections, and owner-only decryption.");
 await db.close();

@@ -51,4 +51,21 @@ class SyncCryptoTest {
         assertEquals("Work text",String(SyncCrypto.open(work,envelope,aad)))
         try {SyncCrypto.open(master,envelope,SyncCrypto.aad("deployment","owner","key","id",1,false));fail("Work must not decrypt with Personal key/AAD") }catch(_:javax.crypto.AEADBadTagException){}
     }
+
+    @Test fun androidReadsServerWrittenRecurringSuccessorAndRejectsATamperedRecord() {
+        val fixture = JSONObject(javaClass.classLoader!!.getResource("direct-vectors.json")!!.readText())
+        val master = SyncCrypto.unb64(fixture.getString("master"))
+        assertEquals(fixture.getString("publicKey"), SyncCrypto.chatGptPublicKey(master))
+        val remote = fixture.getJSONObject("remote")
+        fun open() = SyncCrypto.openRecord(master, remote, fixture.getString("deployment"),
+            fixture.getString("owner"), fixture.getString("keyId"))
+        val task = open()
+        assertEquals(remote.getString("id"), task.getString("id"))
+        assertEquals(fixture.getString("createdAt"), task.getString("created_at"))
+        assertEquals(fixture.getString("description"), task.getString("description"))
+        assertTrue(task.getBoolean("repeat_on_complete"))
+        assertTrue(task.isNull("completed_at"))
+        remote.put("deleted", true)
+        assertThrows(javax.crypto.AEADBadTagException::class.java) { open() }
+    }
 }

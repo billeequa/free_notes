@@ -4,10 +4,10 @@ import { assertCloudIdentity, mergeTask } from "../../protocol/merge";
 import { emailSendError } from "./authReturn";
 import { refreshChatGpt } from "./chatgptTodo";
 import { refreshChatGptNotes } from "./chatgptNotes";
+import { decodeRecord } from "../../protocol/direct";
 import {
   b64,
   checkBootstrap,
-  decodeJSON,
   derive,
   expand,
   jsonBytes,
@@ -448,21 +448,10 @@ export class Cloud {
     }
   }
   async decrypt(r: Remote) {
-    const p = decodeJSON<Payload>(
-      await open(
-        this.key,
-        r.envelope,
-        recordAAD(
-          this.workspace === "work" ? `${this.bootstrap.deployment_id}/work` : this.bootstrap.deployment_id,
-          this.owner,
-          this.vault.key_id,
-          r.id,
-          r.revision,
-          r.deleted,
-        ),
-      ),
-    );
-    return validatePayload(p, r.id);
+    return decodeRecord(this.key, {
+      deployment: this.workspace === "work" ? `${this.bootstrap.deployment_id}/work` : this.bootstrap.deployment_id,
+      owner: this.owner, keyId: this.vault.key_id,
+    }, r);
   }
   async refresh(updateChatGpt = true) {
     const generation = this.generation;

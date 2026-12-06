@@ -1,8 +1,7 @@
-# JNotes 1.12.0
+# JNotes 1.13.0
 
-- Link JNotes to ChatGPT once. Select **Allow** in the chat to read, rename, append to, or rewrite that note in the same conversation.
-- List Personal note titles and create new notes when note access is enabled.
-- Approve moves to Trash for the exact Personal tasks shown in the chat. Restore them from Trash on the Personal website.
-- Android Web Sync applies approved edits and Trash actions. JNotes retains encrypted revision history.
+- After the updated Android app syncs once, JNotes saves ChatGPT-created Personal tasks and notes, task completions, and approved moves to Trash directly to your synced notebook.
+- The phone downloads saved changes through ordinary sync. Recurring tasks advance in the same save, and private task descriptions stay encrypted.
+- ChatGPT reads and edits existing notes after you approve them and an unlocked JNotes client processes the request.
 
-Install the signed jnotes-38.apk over your existing installation to keep your notes, tasks, folders, and reading positions.
+Install the signed jnotes-39.apk over your existing installation to keep your notes, tasks, folders, and reading positions.
