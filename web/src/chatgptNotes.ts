@@ -1,4 +1,4 @@
-import type { Cloud } from "./client";
+import type { Cloud, Entry } from "./client";
 import { chatGptAvailable, sendChatGpt } from "./chatgptTodo";
 import { jsonBytes, seal } from "../../protocol/crypto";
 import { newPayload, recordAAD, type Payload } from "../../protocol/types";
@@ -14,19 +14,19 @@ export type NoteApproval = {
   id: string;
   noteId: string;
   title: string;
-  mode: "read" | "append";
-  duration: "once" | "hour" | null;
+  mode: "read" | "append" | "edit";
+  duration: "once" | "hour" | "chat" | null;
   status: string;
   expiresAt: string;
 };
 export type NoteHistory = {
   approvals: (Omit<NoteApproval, "status"> & { state: string; requestedAt: string })[];
-  actions: { id: string; noteId: string; kind: "read" | "create" | "append"; state: string; requestedAt: string }[];
+  actions: { id: string; noteId: string; kind: "read" | "create" | "append" | "edit"; state: string; requestedAt: string }[];
 };
 type NoteJob = {
   id: string;
   noteId: string;
-  kind: "read" | "create" | "append";
+  kind: "read" | "create" | "append" | "edit";
   grant: string;
   epoch: string;
   revision: number;
@@ -43,11 +43,15 @@ function isPersonalNote(payload: Payload) {
   return payload.kind === "note" && payload.subtype === "standard" && payload.journal_date === null;
 }
 
-function publish(cloud: Cloud, status: NoteSyncStatus, action: "enable" | "publish") {
-  const notes = [...cloud.entries.values()]
+export function projectNotes(entries: Iterable<Entry>) {
+  return [...entries]
     .filter(({ remote, payload }) => !remote.deleted && isPersonalNote(payload))
     .sort((a, b) => b.payload.modified_at.localeCompare(a.payload.modified_at) || a.payload.id.localeCompare(b.payload.id))
     .map(({ payload, remote }) => ({ id: payload.id, title: payload.title, revision: remote.revision }));
+}
+
+function publish(cloud: Cloud, status: NoteSyncStatus, action: "enable" | "publish") {
+  const notes = projectNotes(cloud.entries.values());
   return noteRequest<{ status: string }>(cloud, action, {
     grant: status.grant, cursor: cloud.cursor, epoch: cloud.vault.epoch, notes,
   });
@@ -85,6 +89,8 @@ async function applyNoteJob(cloud: Cloud, job: NoteJob) {
     payload = { ...newPayload("note", job.title), id: job.noteId, body: job.body, created_at: at, modified_at: at, order: Date.parse(at) };
   } else if (job.kind === "append" && note && typeof job.body === "string") {
     payload = { ...note, body: appendNoteText(note.body, job.body), modified_at: now };
+  } else if (job.kind === "edit" && note && (typeof job.body === "string" || typeof job.title === "string")) {
+    payload = { ...note, title: job.title ?? note.title, body: job.body ?? note.body, modified_at: now };
   }
   // SQL checks the job, live grant and record revision again before committing.
   const envelope = payload ? await seal(cloud.key, cloud.vault.key_id, jsonBytes(payload),
@@ -105,7 +111,7 @@ export async function refreshChatGptNotes(cloud: Cloud) {
     let status = await cloud.rpc<NoteSyncStatus>("chatgpt_note_sync_status");
     if (!status.enabled || cloud.cursor !== status.highWater) return;
     if (status.pending && !cloud.pending.size && !cloud.conflicts.size) {
-      const { job } = await noteRequest<{ job?: NoteJob }>(cloud, "pending", { grant: status.grant });
+      const { job } = await noteRequest<{ job?: NoteJob }>(cloud, "pending", { grant: status.grant, edit: true });
       if (job && job.grant === status.grant && await applyNoteJob(cloud, job)) {
         await cloud.refresh(false);
         status = await cloud.rpc<NoteSyncStatus>("chatgpt_note_sync_status");

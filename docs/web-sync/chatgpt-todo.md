@@ -1,29 +1,21 @@
 # Connect JNotes to ChatGPT
 
-1. In ChatGPT on the web, add a private custom MCP server named **JNotes** with the URL `https://j4notes.pages.dev/mcp`. Choose **OAuth** and **Client ID Metadata**.
-2. Open the JNotes connection in ChatGPT, sign in to JNotes with your usual account, and approve access.
-3. In a conversation, select **@JNotes** to list Personal tasks. Existing connections can refresh the plugin to discover the new tools. The first request to create or complete a task prompts you to approve those permissions in JNotes.
+In ChatGPT on the web, add the private custom MCP server **JNotes** at `https://j4notes.pages.dev/mcp`. Choose **OAuth** and **Client ID Metadata**. Sign in to JNotes and select **Connect to ChatGPT**. Check the box on that screen to share Personal note titles and allow note creation. Refresh an existing JNotes connection in ChatGPT to discover the updated tools. Manage the connection in Personal JNotes under **Settings → ChatGPT access**.
 
-The connector lists active Personal task titles, flags, creation times and repeat status. It includes the last completion time when a repeating task has a previous occurrence. Task descriptions, notes, journals, completed task details, and the Work workspace remain private to JNotes.
-
-A create or complete request stays queued while the connection is authorized. If a task changes before a queued completion is applied, JNotes skips that request so you can confirm against the current task. An updated Android app with Web Sync enabled, or the unlocked Personal website, applies it during normal sync. Android schedules sync on launch, after local edits, on returning to the app if it last synced more than a minute ago, and periodically when Android allows background work. The action ID lets ChatGPT check whether JNotes has applied the request. To apply a queued action sooner, sync on Android or use **Refresh shared tasks** in Personal web Settings.
-
-Authorization expires after 90 days. **JNotes Personal → Settings → ChatGPT access → Disconnect ChatGPT** revokes the grant and clears the shared snapshot and pending actions. Past conversations can still contain data returned earlier.
-
-## Deployment
-
-Apply the Supabase migrations in order, then deploy the `chatgpt-todo` Edge Function. Cloudflare Pages deploys the website and the proxy from the production branch. The Edge Function decrypts only the separate, authorized task projection and queued action content. The inbox is applied with the client-held vault key, and cloud sync commits a recurring completion and its successor together.
-
-Verify OAuth discovery and the unauthenticated MCP challenge on the public Pages origin, then run the synthetic OAuth and queue flow in the SQL integration tests.
+The connector shows active Personal task titles, flags, repeat status, and creation times. It includes the last completion time for a repeating task when available. Task descriptions, completed task details, journals, and the Work workspace stay private. Stop sharing from **Disconnect ChatGPT**.
 
 ## Personal notes
 
-Refresh the existing @JNotes connection in ChatGPT. On the Personal website, open **Settings → ChatGPT access → Enable note access**. This shares Personal note IDs and titles and allows new Personal notes. Work and journals stay private.
+Ask ChatGPT to use a note. Click **Allow** in the JNotes card to give that conversation **Read + write** permission for the named note. The same conversation keeps that approval when you return to it. A new conversation asks separately. Agents can read, rename, append to, or rewrite the approved note, and note deletion stays in JNotes. Revoke a note or end access for its conversation in **Settings → ChatGPT access → Note access history**. Revocation stops queued operations before they apply. Content already returned may remain in the conversation.
 
-When ChatGPT requests an existing note, the JNotes card displays its title and the requested permission. **Read + write (append only)** allows reading the note and adding to the end. A single-use approval allows one read and, if approved, one append within five minutes. A one-hour session permits repeated operations on that note and can end early. An append uses the note revision last read under the same approval. Refresh the read after a concurrent edit.
+JNotes verifies the note revision before a write. When you edit the note in JNotes during an agent edit, the agent can read the latest revision in the same chat before retrying. The client writes encrypted revisions with the vault key. An encrypted relay holds approved reads and queued edit text temporarily. JNotes erases that data after use, expiry, or revocation.
 
-For first-time in-chat approval, choose **Set up in-chat approval**, follow **Open JNotes pairing**, sign in, and enter the code from the card. Back in ChatGPT, choose **Check pairing**. Pairing is local to that ChatGPT browser or app. If the card is unavailable, use the approval link shown with the request. Personal **Settings → ChatGPT access** also shows pending requests, revocation controls, and access history.
+## Personal tasks
 
-The signed-in Personal website or Android 1.11.0 with Personal Web Sync processes queued note operations. If JNotes is waiting for a client, open the Android app or keep an unlocked Personal web session available. A ready read can be collected once for up to two minutes. The local JNotes client holds the vault key and saves new revisions. A separate encrypted relay carries the approved read response and queued action text. The relay discards payloads after retrieval, expiry, or revocation. Content already shared can remain in the conversation.
+Task creation and completion use the connection's task write permission. To move tasks to Trash, review the exact items in the card and select **Move to Trash**. JNotes skips any item that changed since review. Moving a recurring task to Trash stops future occurrences until you restore it and preserves completed occurrences. Use **Restore from Trash** on the Personal website.
 
-The same Cloudflare Pages origin and Supabase Edge Function serve the card and note tools. Apply the note migration before deploying the updated Edge Function. Production uses Supabase Cron to sweep expired relay data each minute.
+An unlocked Personal website or Android 1.12.0 with Web Sync applies the new edit and Trash actions. Android schedules sync on launch, after local edits, on return to the app, and periodically as Android allows. Open the app or the unlocked website to apply a pending action sooner.
+
+## Deployment
+
+Apply the Supabase migrations in order, then deploy the `chatgpt-todo` Edge Function. Cloudflare Pages deploys the Personal website and MCP proxy from the production branch. Verify OAuth discovery and the unauthenticated MCP challenge on the public Pages origin. Run the PostgreSQL integration tests, then verify the approval card and return to the same conversation on each supported ChatGPT client.

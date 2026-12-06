@@ -24,7 +24,7 @@ internal object ChatGptNoteSync {
             val grant = status.getString("grant")
             val epoch = store.meta("epoch")
             if (status.optBoolean("pending")) {
-                val job = request(api, "pending", JSONObject().put("grant", grant)).optJSONObject("job")
+                val job = request(api, "pending", JSONObject().put("grant", grant).put("edit", true)).optJSONObject("job")
                 if (job != null && job.getString("grant") == grant && job.getString("epoch") == epoch &&
                     process(api, store, job, cursor, key)) return true
             }
@@ -72,10 +72,15 @@ internal object ChatGptNoteSync {
             "create" -> if (record == null) SyncPayload.newPersonalNote(
                 target, job.getString("title"), job.getString("body"), OffsetDateTime.parse(job.getString("requestedAt")),
             ) else null
-            "append" -> {
+            "append", "edit" -> {
                 if (record?.local?.removePrefix("note:")?.let { it in SyncRuntime.editing } == true) return false
                 note?.apply {
-                    put("body", appendText(getString("body"), job.getString("body")))
+                    if (kind == "append") {
+                        put("body", appendText(getString("body"), job.getString("body")))
+                    } else {
+                        if (job.has("title")) put("title", job.getString("title"))
+                        if (job.has("body")) put("body", job.getString("body"))
+                    }
                     put("modified_at", OffsetDateTime.now(ZoneOffset.UTC).withNano(0).toString())
                 }
             }
