@@ -28,7 +28,7 @@ internal object ChatGptTodoSync {
             if (cursor != highWater || store.meta("floor", "0").toLong() > cursor) return false
 
             if (status.optBoolean("canWrite") && status.optBoolean("hasPending")) {
-                val action = JSONObject(api.request(function + "pending", JSONObject().put("grant", grant)))
+                val action = JSONObject(api.request(function + "pending", JSONObject().put("grant", grant).put("trash", true)))
                     .optJSONObject("action")
                 if (action != null && action.getString("grant") == grant && action.getString("epoch") == store.meta("epoch")) {
                     if (apply(api, store, action, cursor, key)) return true
@@ -82,12 +82,15 @@ internal object ChatGptTodoSync {
         val record = store.record(target)
         val synced = record?.takeUnless { it.baseDeleted }?.base?.let(::JSONObject)
         val at = OffsetDateTime.parse(action.getString("requestedAt")).truncatedTo(ChronoUnit.MILLIS)
-        val changes = mutableListOf<Pair<TodoItem, Long>>()
-        val skipped = when (action.getString("kind")) {
+        val kind = action.getString("kind")
+        val trash = kind == "trash"
+        val changes = mutableListOf<Pair<JSONObject, Long>>()
+        val skipped = when (kind) {
             "create" -> {
                 if (record != null) true
                 else {
-                    changes += TodoItem(id = target, title = action.getString("title"), addedAt = at) to 0L
+                    val newTask = TodoItem(id = target, title = action.getString("title"), addedAt = at)
+                    changes += SyncPayload.task(newTask) to 0L
                     false
                 }
             }
@@ -95,20 +98,28 @@ internal object ChatGptTodoSync {
                 val original = SyncPayload.todo(synced)
                 if (original.completedAt == null) {
                     val completed = RepeatingTodos.complete(listOf(original), target, at)
-                    changes += completed.first() to record.revision
-                    completed.getOrNull(1)?.let { next -> if (store.record(next.id) == null) changes += next to 0L }
+                    changes += SyncPayload.task(completed.first()) to record.revision
+                    completed.getOrNull(1)?.let { next ->
+                        if (store.record(next.id) == null) changes += SyncPayload.task(next) to 0L
+                    }
                 }
+                false
+            }
+            "trash" -> if (record == null || synced == null || synced.getString("kind") != "task" ||
+                !synced.isNull("completed_at")) true else {
+                changes += synced to record.revision
                 false
             }
             else -> return false
         }
         val envelopes = JSONArray()
         for ((task, revision) in changes) {
+            val taskId = task.getString("id")
             val aad = SyncCrypto.aad(store.meta("deployment"), store.meta("owner"), store.meta("key_id"),
-                task.id, revision + 1, false)
-            val payload = SyncPayload.canonical(SyncPayload.task(task)).toByteArray(Charsets.UTF_8)
+                taskId, revision + 1, trash)
+            val payload = SyncPayload.canonical(task).toByteArray(Charsets.UTF_8)
             val envelope = SyncCrypto.seal(key, store.meta("key_id"), payload, aad)
-            envelopes.put(JSONObject().put("id", task.id).put("revision", revision).put("envelope", envelope))
+            envelopes.put(JSONObject().put("id", taskId).put("revision", revision).put("envelope", envelope))
         }
         val result = JSONObject(api.rpc("chatgpt_apply_task_action", JSONObject()
             .put("p_grant", action.getString("grant"))

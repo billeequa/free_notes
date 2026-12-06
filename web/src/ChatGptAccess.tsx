@@ -8,23 +8,28 @@ import {
 export function ChatGptConsent({ cloud, request }: { cloud: Cloud; request: Record<string, string> | null }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [shareNotes, setShareNotes] = useState(true);
   const write = !!request && chatGptRequestsWrite(request);
   return <main className="login-page">
     <section className="login-card">
       <h1>Connect JNotes to ChatGPT</h1>
       {request ? <>
-        <p>Share the titles, flags, and timestamps of active Personal tasks for 90 days.</p>
-        {write && <p>ChatGPT can also create and complete Personal tasks. JNotes applies those actions as it syncs.</p>}
+        <p>Share the titles, flags, and timestamps of active Personal tasks.</p>
+        {write && <p>ChatGPT can create and complete Personal tasks. You approve moves to Trash in chat.</p>}
+        <label><input type="checkbox" checked={shareNotes} onChange={(event) => setShareNotes(event.target.checked)} />
+          Share Personal note titles and allow new notes
+        </label>
+        {shareNotes && <p>Approve access to an existing note once in each chat that uses it.</p>}
         <p>Disconnect at any time in Personal Settings → ChatGPT access.</p>
         <div className="auth-links">
           <button className="primary" disabled={busy} onClick={() => {
             setBusy(true);
             setError("");
-            void approveChatGpt(cloud, request).catch((reason: Error) => {
+            void approveChatGpt(cloud, request, shareNotes).catch((reason: Error) => {
               setError(reason.message);
               setBusy(false);
             });
-          }}>{write ? "Approve reading, creation, and completion" : "Approve read access"}</button>
+          }}>Connect to ChatGPT</button>
           <button disabled={busy} onClick={() => window.location.replace(chatGptDenial(request))}>Cancel</button>
         </div>
       </> : <p>This connection request is invalid. Start again from the JNotes plugin in ChatGPT.</p>}
@@ -62,7 +67,7 @@ export function ChatGptSettings({ cloud }: { cloud: Cloud }) {
 
   return <>
     <h2>ChatGPT access</h2>
-    <p>Share active Personal task titles, flags, and timestamps. Creation and completion require separate approval.</p>
+    <p>Share active Personal task titles, flags, and timestamps. Approve each move to Trash in chat.</p>
     <p>{status?.linked
       ? status.cursor === status.highWater ? status.canWrite ? "Connected · can create and complete tasks" : "Connected · read-only" : "Connected · awaiting the latest sync"
       : status?.grant ? "Waiting for ChatGPT to finish connecting" : status ? "Disconnected" : "Checking connection…"}</p>

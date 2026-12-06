@@ -1,4 +1,5 @@
 import type { Cloud, Entry } from "./client";
+import { projectNotes } from "./chatgptNotes";
 import { completeRepeatingTask, nextRepeatId } from "../../protocol/repeat";
 import { newPayload, recordAAD, type Payload } from "../../protocol/types";
 import { jsonBytes, seal } from "../../protocol/crypto";
@@ -70,10 +71,11 @@ export async function sendChatGpt<T>(cloud: Cloud, endpoint: string, body: objec
   return await response.json() as T;
 }
 
-export async function approveChatGpt(cloud: Cloud, oauth: Record<string, string>) {
+export async function approveChatGpt(cloud: Cloud, oauth: Record<string, string>, shareNotes: boolean) {
   await cloud.refresh();
+  const notes = shareNotes ? projectNotes(cloud.entries.values()) : undefined;
   const { redirect } = await sendChatGpt<{ redirect: string }>(cloud, "approve", {
-    oauth, projectionVersion: 2, epoch: cloud.vault.epoch, cursor: cloud.cursor, tasks: projectTasks(cloud.entries.values(), cloud.cursor),
+    oauth, projectionVersion: 2, epoch: cloud.vault.epoch, cursor: cloud.cursor, tasks: projectTasks(cloud.entries.values(), cloud.cursor), notes,
   });
   const url = new URL(redirect);
   if (url.origin + url.pathname !== callback || !url.searchParams.has("code"))
@@ -82,15 +84,16 @@ export async function approveChatGpt(cloud: Cloud, oauth: Record<string, string>
 }
 
 type PendingAction = {
-  id: string; grant: string; epoch: string; kind: "create" | "complete";
+  id: string; grant: string; epoch: string; kind: "create" | "complete" | "trash";
   target: string; requestedAt: string; title?: string;
 };
 
 async function applyNextAction(cloud: Cloud, status: ChatGptStatus) {
-  const { action } = await sendChatGpt<{ action: PendingAction | null }>(cloud, "pending", { grant: status.grant });
+  const { action } = await sendChatGpt<{ action: PendingAction | null }>(cloud, "pending", { grant: status.grant, trash: true });
   if (!action || action.epoch !== cloud.vault.epoch || action.grant !== status.grant) return false;
   const entry = cloud.entries.get(action.target);
   const changes: { payload: Payload; revision: number }[] = [];
+  const trash = action.kind === "trash";
   let skipped = false;
   if (action.kind === "create") {
     if (entry || typeof action.title !== "string") skipped = true;
@@ -101,7 +104,10 @@ async function applyNextAction(cloud: Cloud, status: ChatGptStatus) {
       } });
     }
   } else if (!entry || entry.remote.deleted || entry.payload.kind !== "task") skipped = true;
-  else if (!entry.payload.completed_at) {
+  else if (trash) {
+    if (entry.payload.completed_at) skipped = true;
+    else changes.push({ payload: entry.payload, revision: entry.remote.revision });
+  } else if (!entry.payload.completed_at) {
     const { completed, next } = completeRepeatingTask(entry.payload, new Date(action.requestedAt).toISOString());
     changes.push({ payload: completed, revision: entry.remote.revision });
     if (next && !cloud.entries.has(next.id)) changes.push({ payload: next, revision: 0 });
@@ -109,7 +115,7 @@ async function applyNextAction(cloud: Cloud, status: ChatGptStatus) {
   const envelopes = await Promise.all(changes.map(async ({ payload, revision }) => ({
     id: payload.id, revision, envelope: await seal(
       cloud.key, cloud.vault.key_id, jsonBytes(payload),
-      recordAAD(cloud.bootstrap.deployment_id, cloud.owner, cloud.vault.key_id, payload.id, revision + 1, false),
+      recordAAD(cloud.bootstrap.deployment_id, cloud.owner, cloud.vault.key_id, payload.id, revision + 1, trash),
     ),
   })));
   const result = await cloud.rpc<{ status: string }>("chatgpt_apply_task_action", {

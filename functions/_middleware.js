@@ -11,7 +11,6 @@ const paths = new Set([
   "/chatgpt/revoke",
   "/chatgpt/pending",
   "/chatgpt/notes",
-  "/chatgpt/note-card",
 ]);
 
 export async function onRequest({ request, next }) {
