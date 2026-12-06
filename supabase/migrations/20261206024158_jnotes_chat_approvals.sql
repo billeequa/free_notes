@@ -1,3 +1,4 @@
+set local lock_timeout = '10s';
 -- Persistent account linking and chat-scoped, user-approved writes.
 alter table jnotes_private.chatgpt_note_approval add column chat_key text;
 alter table jnotes_private.chatgpt_note_approval
