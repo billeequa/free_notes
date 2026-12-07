@@ -1,7 +1,7 @@
-# JNotes 1.13.0
+# JNotes 1.14.0
 
-- After the updated Android app syncs once, JNotes saves ChatGPT-created Personal tasks and notes, task completions, and approved moves to Trash directly to your synced notebook.
-- The phone downloads saved changes through ordinary sync. Recurring tasks advance in the same save, and private task descriptions stay encrypted.
-- ChatGPT reads and edits existing notes after you approve them and an unlocked JNotes client processes the request.
+- Enable hosted editing for selected Personal notes in ChatGPT access settings. Each chat still needs approval for the specific note.
+- Hosted saves use the existing encrypted revision history. When the phone reconnects, ordinary sync downloads the committed edit and preserves a competing phone draft for review.
+- Hosted editing is off for existing and future notes until you choose otherwise. Work, journals, Double X entries and tasks retain their existing access rules.
 
-Install the signed jnotes-39.apk over your existing installation to keep your notes, tasks, folders, and reading positions.
+Install the permanently signed jnotes-40.apk in place over your existing installation. An in-place update keeps your local files, sync queue, and saved settings. Check that the app shows the existing notebook and normal sync before enabling hosted editing.

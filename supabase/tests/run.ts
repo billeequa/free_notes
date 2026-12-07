@@ -1,3 +1,4 @@
+import { hostedAcceptance } from "./hosted.ts";
 import { PGlite } from "../../web/node_modules/@electric-sql/pglite/dist/index.js";
 import { readFileSync, readdirSync } from "node:fs";
 import assert from "node:assert/strict";
@@ -9,7 +10,20 @@ import { expand, jsonBytes, seal } from "../../protocol/crypto.ts";
 import { newPayload, recordAAD } from "../../protocol/types.ts";
 import { nextRepeatId } from "../../protocol/repeat.ts";
 import { encodeDirectBytes, importDirectPrivateKey } from "../functions/chatgpt-todo/direct-crypto.ts";
-const db = new PGlite();
+const serverURL = process.env.JNOTES_TEST_POSTGRES_URL;
+const pg = serverURL ? (await import("../../hosted-editor/node_modules/pg/lib/index.js")).default : null;
+if (serverURL && !["127.0.0.1", "localhost"].includes(new URL(serverURL).hostname))
+  throw Error("Use a disposable local PostgreSQL instance for this suite");
+const pgClient = pg ? new pg.Client({ connectionString: serverURL }) : null;
+if (pgClient) {
+  await pgClient.connect();
+  pg.types.setTypeParser(20, Number);
+}
+const db = pgClient ? {
+  exec: (sql: string) => pgClient.query(sql),
+  query: <T>(sql: string, args?: any[]) => pgClient.query(sql, args) as Promise<{ rows: T[] }>,
+  close: () => pgClient.end(),
+} : new PGlite();
 await db.exec(`
  create role anon;create role authenticated;create role service_role;create schema auth;
  create table auth.users(id uuid primary key,email_confirmed_at timestamptz);
@@ -294,7 +308,12 @@ await db.exec("reset role");
 await db.query("insert into auth.sessions values($1,$2)", [session, owner]);
 await as("authenticated", owner, session);
 assert.equal((await scalar("select chatgpt_todo_status() as v")).grant, null);
-const handler = createHandler(async (name, params, authorization) => {
+const sqlRpc: Parameters<typeof createHandler>[0] = async (name, params, authorization) => {
+  if ((name === "chatgpt_hosted_owner" || name === "chatgpt_hosted_edge") && authorization === "Bearer synthetic-service-key") {
+    await as("service_role");
+    const sql = name === "chatgpt_hosted_owner" ? "select chatgpt_hosted_owner($1,$2) as v" : "select chatgpt_hosted_edge($1,$2) as v";
+    try { return await scalar(sql, [params.p_action, params.p]); } catch (e) { if (process.env.JNOTES_TEST_DEBUG) console.error((e as Error).message); throw e; }
+  }
   if (name === "chatgpt_todo_operation" && authorization === "Bearer synthetic-service-key") {
     await as("service_role");
     return await scalar("select chatgpt_todo_operation($1,$2) as v", [params.p_action, params.p]);
@@ -314,8 +333,9 @@ const handler = createHandler(async (name, params, authorization) => {
   if (name !== "chatgpt_todo_status" || authorization !== "Bearer " + ownerBearer) throw new HttpError(401);
   await as("authenticated", owner, session);
   return await scalar("select chatgpt_todo_status() as v");
-}, "synthetic-service-key");
-const ownerBearer = "eyJ-owner-session-used-only-by-tests.abc-def";
+};
+const handler = createHandler(sqlRpc, "synthetic-service-key");
+const ownerBearer = "eyJ-fixture." + Buffer.from(JSON.stringify({ session_id: session })).toString("base64url") + ".signature-fixture";
 const post = (path: string, token: string, body: object | URLSearchParams) =>
   handler(new Request(issuer + path, {
     method: "POST",
@@ -537,7 +557,7 @@ assert.equal((await noteCall("request_personal_note_access", { noteId: id }, nul
 assert.equal((await noteCall("request_personal_note_access", { noteId: nextRecord.id })).status, "missing");
 const resourceList = await (await rpcCall(noteTokens.access_token, "resources/list")).json();
 const approvalCard = await (await rpcCall(noteTokens.access_token, "resources/read", { uri: resourceList.result.resources[0].uri })).json();
-assert.match(approvalCard.result.contents[0].text, /Allow Read \+ write/);
+assert.match(approvalCard.result.contents[0].text, /Allow Read \+ edit/);
 assert.doesNotMatch(approvalCard.result.contents[0].text, /localStorage|Allow for 1 hour/);
 assert.deepEqual(listed.result.tools.find((tool: { name: string }) => tool.name === "decide_jnotes_approval")._meta.ui.visibility, ["app"]);
 assert.ok(!listed.result.tools.some((tool: { name: string }) => /delete.*note|trash.*note/.test(tool.name)));
@@ -789,4 +809,16 @@ assert.equal(finalTask.envelope.source.id, stableTask.id, "successors keep a bou
 assert.equal((await decodeRecord(master, identity, finalTask)).completed_at, null);
 await assert.rejects(decodeRecord(master, identity, { ...finalTask, deleted: false }));
 console.log("PASS: server saves, duplicate retries, recurring task continuations, immediate Trash, shared projections, and owner-only decryption.");
+await hostedAcceptance({ select: scalar, as: (role, user, sid) => role === "postgres" ? db.exec("reset role").then(() => {}) : as(role, user, sid),
+  denied, rpc: sqlRpc, owner, session, ownerBearer, access: noteTokens.access_token, epoch: restoredPersonalEpoch, keyId: key,
+  master, deployment: bootstrap.deployment_id, writeKey, device, grant: noteGrant,
+  ...(pg && { race: (args) => Promise.all(args.map(async (fields) => {
+    const connection = new pg.Client({ connectionString: serverURL });
+    await connection.connect();
+    try {
+      await connection.query("set role jnotes_hosted_editor");
+      return (await connection.query("select jnotes_private.hosted_note_worker('commit',$1) as v", [fields])).rows[0].v;
+    } finally { await connection.end(); }
+  })) }),
+});
 await db.close();

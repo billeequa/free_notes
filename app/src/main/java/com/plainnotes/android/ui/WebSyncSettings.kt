@@ -118,6 +118,7 @@ fun WebSyncSettings(workspace: Workspace = Workspace.PERSONAL) {
                     OutlinedButton(enabled=!busy,onClick={SyncRuntime.disable(context);enabled=false;setup=null}) { Text("Reconnect") }
                     OutlinedButton(enabled=!busy,onClick={confirmDisable=true}) { Text("Turn off sync") }
                 }
+                if (workspace == Workspace.PERSONAL) HostedNotesSettings()
                 Text("Sync is encrypted. Phone files remain available without an account or server.", style=MaterialTheme.typography.bodySmall)
                 if(status.contains("repair",ignoreCase=true)||status.contains("Cloud state changed",ignoreCase=true)) {
                     Text("Repair keeps phone files, backs up both local content and sync evidence, and retains differing cloud versions as conflicts. Type REPAIR to explicitly approve a new cloud baseline.",style=MaterialTheme.typography.bodySmall)

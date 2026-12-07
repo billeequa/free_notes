@@ -1,0 +1,51 @@
+{
+  "context": {
+    "deployment": "11111111-1111-4111-8111-111111111111",
+    "owner": "22222222-1111-4111-8111-111111111111",
+    "epoch": "33333333-1111-4111-8111-111111111111",
+    "keyId": "44444444-1111-4111-8111-111111111111",
+    "id": "55555555-1111-4111-8111-111111111111",
+    "generation": "66666666-1111-4111-8111-111111111111",
+    "revision": 5,
+    "deleted": false
+  },
+  "recipient": {
+    "keyVersion": "cloudflare/jnotes-hosted/test/versions/7",
+    "fingerprint": "ygTEl3XIk9NrqDTk3FlbYgBmxrUMgIaPmJLcaq80iJs=",
+    "spki": "MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAuqD644wmz9fiD6TJvgnXK54+8n4gh5w6EEG1KYGW+9hvZITnfpXBVjltwLwv3Urck69Ft80aRCz8VFWAhag5ybPbV8nE67wdk4Umphm3iuIjJDTEtcZL8lsOvsLqEwMLBIF6FHxPikG6oKQjvBhZ0oS3ZMH3O2Ss/U6LvqT2pA4brHzA5oDFeb2S74JIoAStcrdE6fHtq2hxNqJuTvIcwpTSvuNbvmZKBwA1I6DVfkJ/3UruvWXD5J+M9F5qQQ8Audg/YvUzGNYM/LqyqLOKMx8G9nXfowEEhyiclq13Yk8WKFqKxHBp9RbWEUkhzGKhMXHniPzMTwhqstNckhDZmsSqoCUqgMONTLjVqZqOIPGgQCPtWySLOiEwmBP2vLQFui71PSPns1zMC1lTn5/MtGlcPCboEeXtySuT1t1Bvo2N7JzgDk85jYUfN9T/3+a9LeYERMgCMbD8zFWyiom/A2T2osvwHzL6LDe/ZuHHbJINIqxFXMDVnbFigNtZdirRAgMBAAE="
+  },
+  "record": {
+    "id": "55555555-1111-4111-8111-111111111111",
+    "revision": 5,
+    "seq": 5,
+    "deleted": false,
+    "envelope": {
+      "protocol_version": 2,
+      "algorithm": "X25519-HKDF-SHA256-A256GCM",
+      "key_id": "44444444-1111-4111-8111-111111111111",
+      "nonce": "rnuhbm8IdvCBYFdu",
+      "ciphertext_with_tag": "VEjJRh3JTQuKD2SZRAn0KxSA+mDdyVznD1LTGuA20dxgUKnoaRoHi5D2ii7CUAjgMvMGM0IH2DYpkKcJbdGddqravuHjcgDdarbGYrDs0HnbDFaew0sIFDxihioLDtPrkaB3ehC9bRtYtd6IBStYvVt7/UKPWZH5HxkQLGY+fGaOhaDaAbhsB1roI0yvs2102GC5IxyOIwNI7mJVeKajBcQaZp7GsIPij1+Wuh4tKoUoNgom/9sm7mDsbbIPC7kal+rAe9m7yJ9t6oqwz8nc6Hp89jFOgQQFi5qZHg5UTieEPyOj/GaL1fGfEqDGW0m+SezXHRuFnvuTZ4L34E0pozWAdoElX+kX2NP6mP9aSe0djSSJNKTg37PysOODoMPHwy0T09K/QCsN4XNsPsrbdOBdSk+l9dgACpQUCamCLayMgMQnMyVF1knkGPLk8as7DFZ+PFx7FmnjJYtzLUlN3DS1P4Q1icv6ug==",
+      "ephemeral_key": "U7jF+yKGXFeUqXh0ZwJDVuwKRTcjV/w4X2r6Lp+ibQg="
+    }
+  },
+  "envelopeDigest": "Nm/y5+StH/TcTREcj+aYiXKREkC09CQOYbx2TWX6UPU=",
+  "contextJSON": "[\"jnotes.hosted.head\",1,\"11111111-1111-4111-8111-111111111111\",\"22222222-1111-4111-8111-111111111111\",\"personal\",\"33333333-1111-4111-8111-111111111111\",\"44444444-1111-4111-8111-111111111111\",\"55555555-1111-4111-8111-111111111111\",5,\"66666666-1111-4111-8111-111111111111\",\"cloudflare/jnotes-hosted/test/versions/7\",\"Nm/y5+StH/TcTREcj+aYiXKREkC09CQOYbx2TWX6UPU=\"]",
+  "vaultKey": "ExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExM=",
+  "payload": {
+    "id": "55555555-1111-4111-8111-111111111111",
+    "kind": "note",
+    "title": "Note 🧪",
+    "body": "José\r\nعربية\n",
+    "created_at": "2026-12-07T10:05:00Z",
+    "modified_at": "2026-12-07T10:06:00Z",
+    "subtype": "standard",
+    "journal_date": null,
+    "double_x_date": null,
+    "template_version": 0,
+    "description": "",
+    "completed_at": null,
+    "flagged": false,
+    "flags": [],
+    "order": 121356
+  }
+}

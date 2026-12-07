@@ -168,13 +168,13 @@ class NotesRepository(private val context: Context, val workspace: Workspace = W
         publishIndex()
     }
 
-    private fun recordNote(note: EditableNote, previousUri: Uri? = null) {
+    private fun recordNote(note: EditableNote, previousUri: Uri? = null, fromNewNote: Boolean = false) {
         val cached = index ?: return
         if (previousUri != null && previousUri != note.documentUri) cached.remove(previousUri.toString())
         val stamp = runCatching { documents.stat(note.documentUri) }.getOrNull()
         cached.put(IndexedNote(note.toDocument(), stamp?.modifiedMillis, stamp?.size, System.currentTimeMillis()))
         publishIndex()
-        if (syncEnabled()) com.plainnotes.android.sync.SyncRuntime.captureNote(context, note, previousUri, workspace)
+        if (syncEnabled()) com.plainnotes.android.sync.SyncRuntime.captureNote(context, note, previousUri, workspace, fromNewNote)
     }
 
     suspend fun createBlankNote(): EditableNote = withContext(Dispatchers.IO) {
@@ -195,7 +195,7 @@ class NotesRepository(private val context: Context, val workspace: Workspace = W
                 body = "",
             )
             writeText(file.uri, NoteFileParser.serialize(content))
-            editableFromContent(file.uri, file.name ?: fileName, content, false).also { recordNote(it) }
+            editableFromContent(file.uri, file.name ?: fileName, content, false).also { recordNote(it, fromNewNote = true) }
         }
     }
 

@@ -8,6 +8,13 @@ permissions:
 jobs:
   web-sync:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: jnotes-ci-disposable
+        ports: [5432:5432]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -16,8 +23,19 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm --prefix web ci
+      - run: npm --prefix hosted-editor ci
+      - run: npm --prefix hosted-editor run check
+      - run: npm --prefix hosted-editor test
+      - name: Bundle the Cloudflare Worker
+        run: hosted-editor/node_modules/.bin/wrangler deploy --dry-run --outdir "$RUNNER_TEMP/hosted-editor" --config hosted-editor/wrangler.example.jsonc
+        env:
+          WRANGLER_SEND_METRICS: 'false'
       - run: npm --prefix web test
       - run: npm --prefix web run test:sql
+      - name: Verify multi-connection PostgreSQL transactions
+        run: npm --prefix web run test:sql
+        env:
+          JNOTES_TEST_POSTGRES_URL: postgresql://postgres:jnotes-ci-disposable@localhost:5432/postgres
       - run: node --test server/server.test.mjs
       - name: Verify Pages build with synthetic public configuration
         run: npm --prefix web run build:pages

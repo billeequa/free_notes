@@ -27,6 +27,8 @@ class SyncApi(url: String, val publicKey: String, var session: JSONObject? = nul
                 String(out.toByteArray(),Charsets.UTF_8)
             }?:""
             if(status !in 200..299){
+                if(response.contains("HOSTED_CLIENT_UPDATE_REQUIRED")) throw HostedNoteSync.UpdateRequired()
+                if(response.contains("PGRST202")) throw MissingRpc()
                 if(response.contains("CLOUD_STATE_CHANGED")) throw CloudChanged()
                 if(path.startsWith("/auth/v1/token?grant_type=password") && (status==400||status==401))throw InvalidCredentials()
                 if(status==401||status==403||response.contains("NOT_AUTHORIZED"))throw AuthRequired()
@@ -40,6 +42,7 @@ class SyncApi(url: String, val publicKey: String, var session: JSONObject? = nul
     fun refresh(): JSONObject = JSONObject(request("/auth/v1/token?grant_type=refresh_token",JSONObject().put("refresh_token",session!!.getString("refresh_token")),authorized=false)).also {session=it}
     fun rpc(name: String, args: JSONObject = JSONObject()): String = request("/rest/v1/rpc/${workspace.rpc(name)}",args)
     fun vault(): JSONObject = JSONObject(rpc("get_vault"))
+    class MissingRpc : IOException("The cloud server needs an update.")
     class InvalidCredentials : IOException("Email or password is incorrect. First time? Tap Set up my password on the website below.")
     class SetupRequired : IOException("Finish setting up your password on the website first, then sign in here.")
     class CloudChanged : IOException("Cloud state changed — repair required. Phone files are safe.")
