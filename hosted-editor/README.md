@@ -33,28 +33,31 @@ Run `npm --prefix web ci`, `npm --prefix hosted-editor ci`, `npm --prefix hosted
 
 ## Automatic Worker deploys from GitHub
 
-Use Cloudflare Workers Builds to connect the existing Worker to
-`billeequa/free_notes`. Cloudflare pulls the selected branch directly and
-deploys on pushes to that branch, using the same Git-based update model as
-the website. The website keeps its independent Pages integration.
+Use a dedicated Cloudflare Pages build project connected to `billeequa/free_notes`.
+Use `hosted-note-editing` as the staging production branch in Pages and disable
+all preview branches before adding credentials. Cloudflare Pages builds on Git
+push and Wrangler deploys the separate staging Worker. Use a separate Pages
+build project and token on `main` for production after staging acceptance.
+The existing website keeps its independent Pages project.
 
-For `jnotes-hosted-editor-staging`, select `hosted-note-editing` as the build
-branch. Select `main` for the separate `jnotes-hosted-editor-production` Worker
-only after the staging release checks pass. Disable preview builds for
-both Workers so other branches cannot use a deploy token. Use a separate
-Cloudflare **user API token** for each build, with **Editor** access to its
-one existing Worker. If the dashboard cannot accept that scope, stop
-setup before granting a broader token.
-
-| Cloudflare build setting | Value |
+| Cloudflare Pages build setting | Value |
 | --- | --- |
+| Staging project | `jnotes-hosted-editor-build-staging` |
+| Framework preset | None |
 | Root directory | `hosted-editor` |
-| Build command | `npm ci && npm run check && node configure-worker.mjs` |
-| Deploy command | `./node_modules/.bin/wrangler deploy --config wrangler.local.jsonc` |
-| Preview builds | Disabled |
-| Build API token | In Cloudflare only, scoped to the target Worker |
+| Build command | `npm ci && npm run check && node configure-worker.mjs && ./node_modules/.bin/wrangler deploy --config wrangler.local.jsonc && mkdir -p .pages && printf 'Not found' > .pages/404.html` |
+| Build output directory | `.pages` |
+| Preview deployments | None |
+| Build credential | Encrypted `CLOUDFLARE_API_TOKEN`, set only for the Pages production environment |
 
-Set these **build variables** in the respective Cloudflare Worker settings.
+Create the account-owned token under the target Worker's **Settings → Builds →
+API token for external CI/CD**. Confirm Editor access to just that Worker.
+Cloudflare's native Workers Builds currently requires a user-owned token.
+The dedicated Pages project publishes only a static 404 response and has
+no Pages Functions. Protect the deployment branch and keep `hosted-editor`
+free of Pages Functions so the build credential stays in Cloudflare's CI.
+
+Set these **build variables** in the Pages production environment.
 They contain deployment metadata only. The configuration helper validates
 the target Worker, branch, and HTTPS origins before Wrangler can deploy.
 
@@ -66,6 +69,8 @@ the target Worker, branch, and HTTPS origins before Wrangler can deploy.
 | `JNOTES_EDGE_ISSUER` | Personal Pages HTTPS origin for that environment. |
 | `JNOTES_EDGE_KEY_ID` | `staging-1` or `production-1`, matching the deployed signing configuration. |
 | `JNOTES_HOSTED_WORKER_ORIGIN` | HTTPS workers.dev origin of that environment's Worker. |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account owning that Worker. |
+| `SKIP_DEPENDENCY_INSTALL` | `1` because the build command runs `npm ci`. |
 | `WRANGLER_SEND_METRICS` | `false`. |
 
 Keep the Cloudflare build token in Cloudflare's build settings, the Worker

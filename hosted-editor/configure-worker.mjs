@@ -13,6 +13,8 @@ if (target !== "staging" && target !== "production") throw Error("Expected stagi
 const deploymentBranch = target === "staging" ? "hosted-note-editing" : "main";
 if (process.env.WORKERS_CI === "1" && process.env.WORKERS_CI_BRANCH !== deploymentBranch)
   throw Error(`Deploy ${target} from ${deploymentBranch} only`);
+if (process.env.CF_PAGES === "1" && process.env.CF_PAGES_BRANCH !== deploymentBranch)
+  throw Error(`Deploy ${target} from ${deploymentBranch} only`);
 
 if (!/^[\da-f]{32}$/.test(hyperdrive ?? "") || /^0+$/.test(hyperdrive))
   throw Error("Set the Hyperdrive ID for this environment");
