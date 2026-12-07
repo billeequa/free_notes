@@ -30,3 +30,53 @@ Use the existing signed Android package, keeping its application ID and signing 
 ## Verification
 
 Run `npm --prefix web ci`, `npm --prefix hosted-editor ci`, `npm --prefix hosted-editor run check`, `npm --prefix hosted-editor test`, `npm --prefix web test`, `npm --prefix web run test:sql`, `node --test server/server.test.mjs`, and the Pages and Android builds. The SQL suite accepts `JNOTES_TEST_POSTGRES_URL` for a disposable localhost PostgreSQL server and then runs the two-connection contention tests against the real engine. The Worker example config can be dry-run bundled without account access. Deployed Cloudflare, Supabase, and physical device acceptance are separate release checks.
+
+## Automatic Worker deploys from GitHub
+
+Use Cloudflare Workers Builds to connect the existing Worker to
+`billeequa/free_notes`. Cloudflare pulls the selected branch directly and
+deploys on pushes to that branch, using the same Git-based update model as
+the website. The website keeps its independent Pages integration.
+
+For `jnotes-hosted-editor-staging`, select `hosted-note-editing` as the build
+branch. Select `main` for the separate `jnotes-hosted-editor-production` Worker
+only after the staging release checks pass. Disable preview builds for
+both Workers so other branches cannot use a deploy token. Use a separate
+Cloudflare **user API token** for each build, with **Editor** access to its
+one existing Worker. If the dashboard cannot accept that scope, stop
+setup before granting a broader token.
+
+| Cloudflare build setting | Value |
+| --- | --- |
+| Root directory | `hosted-editor` |
+| Build command | `npm ci && npm run check && node configure-worker.mjs` |
+| Deploy command | `./node_modules/.bin/wrangler deploy --config wrangler.local.jsonc` |
+| Preview builds | Disabled |
+| Build API token | In Cloudflare only, scoped to the target Worker |
+
+Set these **build variables** in the respective Cloudflare Worker settings.
+They contain deployment metadata only. The configuration helper validates
+the target Worker, branch, and HTTPS origins before Wrangler can deploy.
+
+| Variable | Value |
+| --- | --- |
+| `JNOTES_HOSTED_TARGET` | `staging` or `production`. |
+| `JNOTES_HYPERDRIVE_ID` | ID of the dedicated, uncached TLS database binding. |
+| `JNOTES_RATE_LIMIT_NAMESPACE` | Distinct positive numeric namespace for that environment. |
+| `JNOTES_EDGE_ISSUER` | Personal Pages HTTPS origin for that environment. |
+| `JNOTES_EDGE_KEY_ID` | `staging-1` or `production-1`, matching the deployed signing configuration. |
+| `JNOTES_HOSTED_WORKER_ORIGIN` | HTTPS workers.dev origin of that environment's Worker. |
+| `WRANGLER_SEND_METRICS` | `false`. |
+
+Keep the Cloudflare build token in Cloudflare's build settings, the Worker
+runtime keys in Cloudflare Worker secrets, the Postgres password in
+Hyperdrive, and the Edge signing key in Supabase Edge Function secrets.
+GitHub holds the source, public recipient pins and these instructions.
+Do not put credentials in GitHub files, environment secrets, workflow
+variables, artifacts, or logs. Wrangler preserves dashboard-managed
+variables and secrets on subsequent Git-triggered deployments.
+
+Verify the first build and confirm an unsigned POST to `/v1/note/read`
+receives HTTP 401. Enable the staging database capability only after all
+runtime secrets and the database binding are in place. Run the staged
+ChatGPT edit and Android in-place upgrade checks before enabling production.
