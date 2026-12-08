@@ -15,7 +15,7 @@ import xml.etree.ElementTree as ET
 PACKAGE = "com.plainnotes.android"
 APP_DATA = f"/data/user/0/{PACKAGE}"
 FOLDER_NAME = "JNotesUpgradeFixture"
-FOLDER = f"/sdcard/Download/{FOLDER_NAME}"
+FOLDER = f"/sdcard/Documents/{FOLDER_NAME}"
 TITLE = "JNotes upgrade fixture"
 BODY = "Baseline note body"
 EDIT = "-unsynced"
@@ -97,12 +97,12 @@ def run(baseline, candidate):
 
     launch("Pick notes folder")
     tap("Pick notes folder")
-    if tap(FOLDER_NAME, "Show roots", "Open navigation drawer") != FOLDER_NAME:
-        tap("Downloads")
-        tap(FOLDER_NAME)
+    tap("Documents")
+    tap(FOLDER_NAME)
     tap("Use this folder")
     tap("Allow")
     wait_for_ui(TITLE)
+    print("Baseline opened the fixture from its Documents folder", flush=True)
     stop()
 
     # Enable the real outbox while offline, without storing any cloud credentials.
@@ -131,6 +131,7 @@ def run(baseline, candidate):
     _, revision, saved, _, expected, queued = before[0]
     assert revision == expected == 0
     assert json.loads(saved)["body"] == json.loads(queued)["body"] == BODY + EDIT
+    print("Baseline saved the draft and queued the offline change", flush=True)
 
     # Android verifies that the candidate has the same signing identity.
     assert "Success" in adb("install", "-r", "--no-streaming", str(candidate))
