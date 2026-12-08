@@ -92,13 +92,19 @@ class SyncWorker(context: Context, params: WorkerParameters): CoroutineWorker(co
                     cursor=remote.getLong("seq");store.setMeta("cursor",cursor.toString());store.setMeta("floor",maxOf(cursor,store.meta("floor","0").toLong()).toString())
                 }
                 if(cursor<page.getLong("high_water")){if(applied)SyncRuntime.localChanges.tryEmit(Unit);SyncRuntime.schedule(c,continuation=true);return@withLock Result.success()}
-                for(op in store.pending()) {
+                val operations = store.pending()
+                val hosting = if (operations.isNotEmpty() && workspace == Workspace.PERSONAL) HostedNoteSync.capabilities(api) else null
+                val hostedNotes = if (operations.isEmpty()) emptySet() else HostedNoteSync.hostedIds(api, hosting)
+                for(op in operations) {
                     if(!SyncRuntime.enabled(c)||isStopped)break
                     if(count>=20||bytes>2*1024*1024||System.currentTimeMillis()>deadline)break
-                    val envelope=op.envelope?.let(::JSONObject) ?: SyncCrypto.seal(key!!,store.meta("key_id"),op.content.toByteArray(Charsets.UTF_8),
-                        SyncCrypto.aad(workspace.recordDeployment(store.meta("deployment")),store.meta("owner"),store.meta("key_id"),op.id,op.expected+1,op.deleted)).also {store.prepare(op.op,it)}
-                    val result=JSONObject(api.rpc("commit_operation",JSONObject().put("p_epoch",store.meta("epoch")).put("p_floor",store.meta("floor","0").toLong())
-                        .put("p_op_id",op.op).put("p_device_id",store.meta("device")).put("p_id",op.id).put("p_expected_revision",op.expected).put("p_envelope",envelope).put("p_deleted",op.deleted)))
+                    val hostedResult = HostedNoteSync.write(c, api, store, key!!, op, hosting, hostedNotes)
+                    val result = hostedResult ?: run {
+                        val envelope=op.envelope?.let(::JSONObject) ?: SyncCrypto.seal(key!!,store.meta("key_id"),op.content.toByteArray(Charsets.UTF_8),
+                            SyncCrypto.aad(workspace.recordDeployment(store.meta("deployment")),store.meta("owner"),store.meta("key_id"),op.id,op.expected+1,op.deleted)).also {store.prepare(op.op,it)}
+                        JSONObject(api.rpc("commit_operation",JSONObject().put("p_epoch",store.meta("epoch")).put("p_floor",store.meta("floor","0").toLong())
+                            .put("p_op_id",op.op).put("p_device_id",store.meta("device")).put("p_id",op.id).put("p_expected_revision",op.expected).put("p_envelope",envelope).put("p_deleted",op.deleted)))
+                    }
                     if(result.getString("status")=="OK")store.acknowledge(op,result.getLong("revision"),result.getLong("seq"))
                     else {
                         val remote=result.optJSONObject("current") ?: throw SyncApi.CloudChanged()
@@ -121,6 +127,7 @@ class SyncWorker(context: Context, params: WorkerParameters): CoroutineWorker(co
             catch(e:SyncConnection.ReconnectRequired){SyncRuntime.status(applicationContext,e.message!!,workspace);Result.failure()}
             catch(e:SyncConnection.ConfigurationChanged){SyncRuntime.status(applicationContext,e.message!!,workspace);Result.failure()}
             catch(e:SyncApi.CloudChanged){SyncRuntime.status(applicationContext,e.message!!,workspace);Result.failure()}
+            catch(e:HostedNoteSync.UpdateRequired){SyncRuntime.status(applicationContext,e.message!!,workspace);Result.failure()}
             catch(e:SyncApi.AuthRequired){SyncRuntime.status(applicationContext,e.message!!,workspace);Result.failure()}
             catch(e:javax.crypto.AEADBadTagException){SyncRuntime.status(applicationContext,"Damaged cloud ciphertext — repair required. Phone files preserved.",workspace);Result.failure()}
             catch(e:IllegalArgumentException){SyncRuntime.status(applicationContext,"Unsupported cloud/local record — repair required. Phone files preserved.",workspace);Result.failure()}

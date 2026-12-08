@@ -1,0 +1,17 @@
+{
+  "name": "jnotes-hosted-editor-staging",
+  "main": "index.ts",
+  "compatibility_date": "2026-12-07",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "limits": { "cpu_ms": 100 },
+  "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "00000000000000000000000000000000" }],
+  "ratelimits": [{ "name": "INGRESS", "namespace_id": "801026", "simple": { "limit": 90, "period": 60 } }],
+  "vars": {
+    "JNOTES_EDGE_ISSUER": "https://staging.example.test",
+    "JNOTES_EDITOR_AUDIENCE": "jnotes-hosted-staging",
+    "JNOTES_EDGE_KEY_ID": "staging-1"
+  }
+}

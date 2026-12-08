@@ -4,8 +4,8 @@ import { completeRepeatingTask, nextRepeatId } from "../../protocol/repeat";
 import { newPayload, recordAAD, type Payload } from "../../protocol/types";
 import { jsonBytes, seal } from "../../protocol/crypto";
 
-const origin = "https://j4notes.pages.dev";
-const cloudOrigin = "https://aqamrwetutembtrxrfso.supabase.co";
+const origin = import.meta.env?.VITE_JNOTES_CHATGPT_ORIGIN ?? "https://j4notes.pages.dev";
+const cloudOrigin = import.meta.env?.VITE_JNOTES_CHATGPT_SUPABASE ?? "https://aqamrwetutembtrxrfso.supabase.co";
 const callback = "https://chatgpt.com/connector_platform_oauth_redirect";
 
 export type ChatGptStatus = { grant: string | null; linked: boolean; cursor: number | null; highWater: number; canWrite: boolean; projectionVersion: number; hasPending: boolean; directSaves?: boolean };

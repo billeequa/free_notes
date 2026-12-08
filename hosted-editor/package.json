@@ -1,0 +1,19 @@
+{
+  "name": "jnotes-hosted-editor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "node --import ../web/node_modules/tsx/dist/loader.mjs --test editor.test.ts"
+  },
+  "dependencies": {
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "@types/pg": "8.23.1",
+    "typescript": "5.9.2",
+    "wrangler": "4.171.1"
+  }
+}

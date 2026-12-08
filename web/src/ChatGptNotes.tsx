@@ -1,3 +1,4 @@
+import { HostedNoteSettings } from "./HostedNoteSettings";
 import { useEffect, useState } from "react";
 import type { Cloud } from "./client";
 import { enableNoteAccess, noteRequest, refreshChatGptNotes,
@@ -5,7 +6,7 @@ import { enableNoteAccess, noteRequest, refreshChatGptNotes,
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const permission = (mode: NoteApproval["mode"]) => ({
-  edit: "Read + write in this chat", append: "Read + append", read: "Read only",
+  edit: "Read + edit in this chat", append: "Read + append", read: "Read only",
 })[mode];
 const states: Record<string, string> = {
   pending: "Awaiting approval", approved: "Approved", denied: "Denied", revoked: "Revoked",
@@ -41,7 +42,8 @@ export function ChatGptNoteAccess({ cloud }: { cloud: Cloud }) {
     {approvalId ? (
       approval ? <>
         {approval.title != null && <p><strong>{approval.title || "Untitled note"}</strong></p>}
-        {approval.mode && <p>{permission(approval.mode)}</p>}
+        {approval.mode && <p>{permission(approval.mode)} · {approval.noteId?.slice(0, 8)}</p>}
+        {approval.accessMode && <p>{approval.accessMode === "hosted" ? "Hosted editing" : "Uses an unlocked JNotes device"}</p>}
         {approval.status === "pending" ? <>
           <p>Allow reading and editing this note in the originating chat.</p>
           <div className="auth-links">
@@ -51,7 +53,7 @@ export function ChatGptNoteAccess({ cloud }: { cloud: Cloud }) {
         </> : <>
           <p role="status">{states[approval.status] || "This request is unavailable."}</p>
           {approval.status === "approved" && <>
-            <p>Read + write approved for this chat. Return to ChatGPT to continue.</p>
+            <p>Read + edit approved for this chat. Return to ChatGPT to continue.</p>
             <button disabled={busy} onClick={() => void decide("revoke")}>End access</button>
           </>}
         </>}
@@ -96,7 +98,7 @@ export function ChatGptNoteSettings({ cloud, linked }: { cloud: Cloud; linked: b
   if (!linked) return null;
   return <>
     <h3>Personal notes</h3>
-    <p>Share Personal titles and allow new notes. Allow Read + write once for each existing note a chat uses.</p>
+    <p>Share Personal titles and allow new notes. Allow Read + edit once for each existing note a chat uses.</p>
     {status && <div className="auth-links">
       <button disabled={busy} onClick={() => void update(status.enabled ? "disable" : "enable")}>
         {status.enabled ? "Revoke note access" : "Enable note access"}
@@ -104,6 +106,7 @@ export function ChatGptNoteSettings({ cloud, linked }: { cloud: Cloud; linked: b
       {status.enabled && <button disabled={busy} onClick={() => void update("refresh")}>Refresh notes and requests</button>}
     </div>}
     {message && <p role="status">{message}</p>}
+    <HostedNoteSettings cloud={cloud} titleSharing={status?.enabled === true} />
     {history && (history.approvals?.length > 0 || history.actions?.length > 0) && <details>
       <summary>Note access history</summary>
       <ul>{history.approvals.map((item) => <li key={item.id}>

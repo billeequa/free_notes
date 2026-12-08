@@ -15,6 +15,7 @@ export type NoteApproval = {
   noteId: string;
   title: string;
   mode: "read" | "append" | "edit";
+  accessMode?: "hosted" | "device";
   duration: "once" | "hour" | "chat" | null;
   status: string;
   expiresAt: string;

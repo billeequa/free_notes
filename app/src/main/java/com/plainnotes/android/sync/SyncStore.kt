@@ -80,6 +80,7 @@ class SyncStore(context: Context, val workspace: Workspace = Workspace.PERSONAL)
         writableDatabase.beginTransaction()
         try {
             writableDatabase.update("records",ContentValues().apply {put("revision",revision);put("base",op.content);put("base_deleted",if(op.deleted)1 else 0)},"id=?",arrayOf(op.id))
+            clearMeta("hosted-save:${op.op}");clearMeta("new-personal:${op.id}")
             writableDatabase.delete("outbox","op=?",arrayOf(op.op));setMeta("floor",maxOf(meta("floor","0").toLong(),seq).toString());queue(op.id)
             writableDatabase.setTransactionSuccessful()
         }finally{writableDatabase.endTransaction()}
@@ -90,6 +91,8 @@ class SyncStore(context: Context, val workspace: Workspace = Workspace.PERSONAL)
         try {
             bind(id,local)
             writableDatabase.update("records",ContentValues().apply {put("revision",remote.getLong("revision"));put("base",json);put("base_deleted",if(remote.getBoolean("deleted"))1 else 0);put("content",SyncPayload.canonical(current));put("deleted",if(currentDeleted)1 else 0)},"id=?",arrayOf(id))
+            operation(id)?.let { clearMeta("hosted-save:${it.op}") }
+            if(remote.getLong("revision")>0) clearMeta("new-personal:$id")
             writableDatabase.delete("outbox","id=?",arrayOf(id));queue(id);writableDatabase.setTransactionSuccessful()
         }finally{writableDatabase.endTransaction()}
     }
@@ -105,6 +108,8 @@ class SyncStore(context: Context, val workspace: Workspace = Workspace.PERSONAL)
         writableDatabase.beginTransaction()
         try {
             writableDatabase.update("records",ContentValues().apply {put("revision",0);putNull("base");put("base_deleted",0)},"id=?",arrayOf(id))
+            operation(id)?.let { clearMeta("hosted-save:${it.op}") }
+            clearMeta("new-personal:$id")
             writableDatabase.delete("outbox","id=?",arrayOf(id));queue(id);writableDatabase.setTransactionSuccessful()
         }finally{writableDatabase.endTransaction()}
     }
@@ -112,5 +117,6 @@ class SyncStore(context: Context, val workspace: Workspace = Workspace.PERSONAL)
     @Synchronized fun exportSidecar(): JSONObject = JSONObject().put("records",org.json.JSONArray(records().map {r->JSONObject().put("local",r.local).put("id",r.id).put("revision",r.revision).put("base",r.base ?: JSONObject.NULL).put("content",r.content).put("deleted",r.deleted)})).put("conflicts",org.json.JSONArray(conflicts()))
     @Synchronized fun count(): Int = readableDatabase.rawQuery("SELECT count(*) FROM outbox",null).use {it.moveToFirst();it.getInt(0)}
     @Synchronized fun meta(key: String, default: String = ""): String = readableDatabase.rawQuery("SELECT value FROM meta WHERE key=?",arrayOf(key)).use {if(it.moveToFirst())it.getString(0) else default}
+    @Synchronized fun clearMeta(key: String) { writableDatabase.delete("meta", "key=?", arrayOf(key)) }
     @Synchronized fun setMeta(key: String,value: String) {writableDatabase.insertWithOnConflict("meta",null,ContentValues().apply {put("key",key);put("value",value)},SQLiteDatabase.CONFLICT_REPLACE)}
 }

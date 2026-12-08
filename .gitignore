@@ -18,3 +18,8 @@ web/dist/
 !.env.example
 supabase/.temp/
 server/backups/
+
+# Hosted editor deployment files and generated key material
+hosted-editor/wrangler.local.jsonc
+hosted-editor/.wrangler/
+hosted-editor/credentials/

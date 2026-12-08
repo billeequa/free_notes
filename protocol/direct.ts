@@ -1,4 +1,4 @@
-import { importDirectPrivateKey, openDirect, type RecordContext } from "../supabase/functions/chatgpt-todo/direct-crypto";
+import { encodeDirectBytes, importDirectPrivateKey, openDirect, type RecordContext } from "../supabase/functions/chatgpt-todo/direct-crypto";
 import { decodeJSON, expand, open } from "./crypto";
 import { recordAAD, validatePayload, type Payload, type Remote } from "./types";
 
@@ -31,4 +31,13 @@ export async function decodeRecord(key: Uint8Array, identity: Pick<RecordContext
   }
   if (patch.completedAt) payload.modified_at = patch.completedAt;
   return validatePayload(payload, record.id);
+}
+
+export async function directPublicKey(vaultKey: Uint8Array) {
+  const seed = expand(vaultKey, "chatgpt-write/x25519");
+  const privateKey = await importDirectPrivateKey(seed).finally(() => seed.fill(0));
+  const base = Uint8Array.of(9, ...new Uint8Array(31));
+  const publicBase = await crypto.subtle.importKey("raw", base, "X25519", false, []);
+  const bytes = new Uint8Array(await crypto.subtle.deriveBits({ name: "X25519", public: publicBase }, privateKey, 256));
+  return encodeDirectBytes(bytes);
 }

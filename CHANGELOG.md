@@ -1,3 +1,9 @@
+## 1.14.0
+
+- Add opt-in hosted reading and full editing for ordinary Personal notes, with per-note and per-chat approval.
+- Save hosted changes through normal encrypted history and sync. Keep local drafts on conflicts and preserve offline access through the existing password and recovery code.
+- Add owner controls for enrollment, future defaults, and revocation on Android and web.
+
 ## 1.6.1
 
 - Use bundled TeX calligraphic P/W buttons on Notes and To Do, and correct the short-list To Do starting position and header spacing.

@@ -1,3 +1,4 @@
+import { hostingState, prepareHostedWrite, sendHostedWrite, type HostedWrite } from "./hostedNotes";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { completeRepeatingTask } from "../../protocol/repeat";
 import { assertCloudIdentity, mergeTask } from "../../protocol/merge";
@@ -39,6 +40,14 @@ export type Conflict = {
   remote: Remote;
   remotePayload: Payload;
 };
+type PendingSave = {
+  op: string;
+  envelope: Remote["envelope"];
+  payload: Payload;
+  deleted: boolean;
+  base: number;
+  hosted?: HostedWrite;
+};
 export class Cloud {
   readonly api: SupabaseClient;
   bootstrap!: Bootstrap;
@@ -59,16 +68,7 @@ export class Cloud {
   entries = new Map<string, Entry>();
   conflicts = new Map<string, Conflict>();
   // Keep the exact nonce/op on retry after an ambiguous server response.
-  pending = new Map<
-    string,
-    {
-      op: string;
-      envelope: Envelope;
-      payload: Payload;
-      deleted: boolean;
-      base: number;
-    }
-  >();
+  pending = new Map<string, PendingSave>();
   private constructor(readonly config: Config, readonly workspace: "personal" | "work" = "personal") {
     if (
       !config.supabase_url ||
@@ -140,6 +140,8 @@ export class Cloud {
         throw Error(
           "Cloud state changed — repair required. Phone files remain safe.",
         );
+      if (error.message.includes("HOSTED_CLIENT_UPDATE_REQUIRED"))
+        throw Error("The note’s hosted editing mode changed. Your unsaved text remains in this tab.");
       if (error.message.includes("VAULT_QUOTA_REACHED"))
         throw Error(
           "Cloud storage quota reached. Your unsaved text remains in this tab.",
@@ -531,6 +533,7 @@ export class Cloud {
     payload: Payload,
     base: Entry | undefined,
     deleted = false,
+    action?: "retire" | "copy",
   ): Promise<Entry | null> {
     const generation = this.generation;
     validatePayload(payload, payload.id);
@@ -561,7 +564,11 @@ export class Cloud {
     }
     if (!pending || !this.pending.has(payload.id)) {
       const revision = base?.remote.revision || 0;
-      const e = await seal(
+      const op = crypto.randomUUID();
+      const hosting = await hostingState(this, payload.id);
+      const hosted = hosting && (hosting.generation || hosting.enabled || hosting.futureNotes) ?
+        await prepareHostedWrite(this, payload, revision, deleted, hosting, op, action) : undefined;
+      const e = hosted?.envelope ?? await seal(
         this.key,
         this.vault.key_id,
         jsonBytes(payload),
@@ -576,8 +583,9 @@ export class Cloud {
       );
       if (generation !== this.generation) throw Error("Session locked.");
       pending = {
-        op: crypto.randomUUID(),
+        op,
         envelope: e,
+        hosted,
         payload,
         deleted,
         base: revision,
@@ -611,15 +619,9 @@ export class Cloud {
     });
     return null;
   }
-  private async sendPending(p: {
-    op: string;
-    envelope: Envelope;
-    payload: Payload;
-    deleted: boolean;
-    base: number;
-  }) {
+  private async sendPending(p: PendingSave) {
     const generation = this.generation;
-    const result = await this.rpc<{
+    const result = p.hosted ? await sendHostedWrite(this, p.hosted, p.payload) : await this.rpc<{
       status: string;
       revision: number;
       seq: number;
@@ -635,6 +637,11 @@ export class Cloud {
       p_deleted: p.deleted,
     });
     if (generation !== this.generation) throw Error("Session locked.");
+    if (p.hosted && result.status !== "OK" && result.status !== "CONFLICT") {
+      if (result.status === "changed") this.pending.delete(p.payload.id);
+      throw Error(result.status === "quota" ? "Cloud storage is full. Your draft is still open." :
+        "The note’s hosted editing mode changed or the service is unavailable. Retry to save your draft.");
+    }
     if (result.status === "OK")
       this.entries.set(p.payload.id, {
         payload: p.payload,
@@ -676,6 +683,7 @@ export class Cloud {
           },
           undefined,
           c.remote.deleted,
+          "copy",
         );
     }
     this.conflicts.delete(id);

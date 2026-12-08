@@ -55,9 +55,10 @@ export const cardHtml = String.raw`<!doctype html>
     $("revoke").hidden = !note || status !== "approved";
     $("allow").textContent = note ? "Allow" : "Move to Trash";
     $("status").textContent = {
-      pending: token ? (note ? "Allow reading and editing this note in this chat." : "Confirm the listed items. You can restore them from JNotes Trash.") :
+      pending: token ? (note ? (request.accessMode === "hosted" ? "Allow hosted reading and editing in this chat." :
+        "Allow reading and editing in this chat when JNotes syncs.") : "Confirm the listed items. You can restore them from JNotes Trash.") :
         "Open the JNotes card in ChatGPT to approve this request.",
-      approved: note ? "Read + write approved for this chat." : "Approved. JNotes will move the items as it syncs.",
+      approved: note ? "Read + edit approved for this chat." : "Approved. JNotes will move the items as it syncs.",
       denied: "Request declined.", revoked: "Access ended.", expired: "Request expired.",
       changed: "The record changed. Ask for an updated request.",
       busy: "JNotes is busy. Try again after it syncs.",
@@ -69,8 +70,8 @@ export const cardHtml = String.raw`<!doctype html>
     request = data;
     token = meta?.jnotesCardToken || token;
     const note = data.approvalKind === "note";
-    $("heading").textContent = note ? "Allow Read + write?" : "Move to Trash?";
-    $("title").textContent = note ? data.title || "Untitled note" : "";
+    $("heading").textContent = note ? "Allow Read + edit?" : "Move to Trash?";
+    $("title").textContent = note ? (data.title || "Untitled note") + (data.noteId ? " · " + String(data.noteId).slice(0, 8) : "") : "";
     $("tasks").replaceChildren();
     $("tasks").hidden = note;
     for (const task of data.tasks || []) {

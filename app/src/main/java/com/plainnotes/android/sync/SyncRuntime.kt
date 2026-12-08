@@ -28,12 +28,13 @@ object SyncRuntime {
     fun enabled(c: Context)=prefs(c).getBoolean("enabled",false)
     fun store(c: Context, workspace: Workspace = Workspace.PERSONAL): SyncStore = stores.getOrPut(c.applicationContext.filesDir.path + workspace.name) {SyncStore(c.applicationContext,workspace)}
     fun status(c: Context,text: String,workspace: Workspace = Workspace.PERSONAL) {prefs(c).edit().putString(if(workspace == Workspace.WORK) "work_status" else "status",text).apply()}
-    fun captureNote(c: Context,note: EditableNote,previous: Uri?=null,workspace: Workspace = Workspace.PERSONAL) {
+    fun captureNote(c: Context,note: EditableNote,previous: Uri?=null,workspace: Workspace = Workspace.PERSONAL, fromNewNote: Boolean = false) {
         if(!enabled(c))return
         try {
             val s=store(c,workspace);val local="note:${note.documentUri}"
             if(previous!=null)s.move("note:$previous",local)
             val id=s.idFor(local)
+            if(fromNewNote && workspace == Workspace.PERSONAL) s.setMeta("new-personal:$id", "yes")
             if(s.capture(local,SyncPayload.note(note,id),note.isTrashed))schedule(c)
         }catch(e:Exception){status(c,"Saved on phone — sync queue needs repair",workspace)}
     }

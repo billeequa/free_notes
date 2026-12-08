@@ -301,6 +301,7 @@ function App() {
     setDirty(true);
     setSaveState("Pending upload");
   }
+  const restoreNoteId = useRef<string | null>(null);
   async function save(): Promise<boolean> {
     if (!cloud || !draftRef.current || inFlight.current) return false;
     if (!dirtyRef.current) return true;
@@ -313,6 +314,7 @@ function App() {
         p,
         baseRef.current,
         baseRef.current?.remote.deleted || false,
+        restoreNoteId.current === p.id ? "retire" : undefined,
       );
       if (!entry) {
         setSaveState("Conflict — action needed");
@@ -320,6 +322,7 @@ function App() {
         return false;
       }
       setBase(entry);
+      if (restoreNoteId.current === p.id) restoreNoteId.current = null;
       if (serial === revision.current) {
         setDirty(false);
         setSaveState("Synced");
@@ -363,6 +366,7 @@ function App() {
   }
   async function openEntry(e: Entry) {
     if (dirty && !(await save())) return;
+    restoreNoteId.current = null;
     setSelected(e.payload.id);
     setDraft({ ...e.payload });
     setBase(e);
@@ -1233,6 +1237,7 @@ function App() {
                           </pre>
                           <button
                             onClick={() => {
+                              restoreNoteId.current = h.payload.id;
                               edit({
                                 ...h.payload,
                                 modified_at: new Date().toISOString(),
