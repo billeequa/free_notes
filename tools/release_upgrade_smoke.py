@@ -130,7 +130,10 @@ def run(baseline, candidate):
     assert len(before) == 1, "Baseline did not enqueue one note operation"
     _, revision, saved, _, expected, queued = before[0]
     assert revision == expected == 0
-    assert json.loads(saved)["body"] == json.loads(queued)["body"] == BODY + EDIT
+    assert json.loads(saved)["body"] == BODY + EDIT, "The baseline failed to save the offline draft"
+    # Opening the note queued the first snapshot. The newer edit waits in the
+    # record until that operation is acknowledged and the next one can queue.
+    assert json.loads(queued)["body"] == BODY, "The baseline changed its first pending snapshot"
     print("Baseline saved the draft and queued the offline change", flush=True)
 
     # Android verifies that the candidate has the same signing identity.
