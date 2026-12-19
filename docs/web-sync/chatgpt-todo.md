@@ -1,6 +1,6 @@
 # Connect JNotes to ChatGPT
 
-In ChatGPT on the web, add the private custom MCP server **JNotes** at `https://j4notes.pages.dev/mcp`. Choose **OAuth** and **Client ID Metadata**. Sign in to JNotes and select **Connect to ChatGPT**. Check the box on that screen to share Personal note titles and allow note creation. Refresh an existing JNotes connection in ChatGPT to discover the updated tools. Manage the connection in Personal JNotes under **Settings → ChatGPT access**.
+**Production only:** Use the JNotes website at [j4notes.pages.dev](https://j4notes.pages.dev/) and its **JNotes** ChatGPT connection. The old JNotes Hosted Staging site and connector were isolated test environments and are retired from personal use; they do not contain your production account or notes. Do not sign in or request password recovery there. In ChatGPT on the web, add the private custom MCP server **JNotes** at `https://j4notes.pages.dev/mcp`. Choose **OAuth** and **Client ID Metadata**. Sign in to JNotes and select **Connect to ChatGPT**. Check the box on that screen to share Personal note titles and allow note creation. Refresh an existing JNotes connection in ChatGPT to discover the updated tools. Manage the connection in Personal JNotes under **Settings → ChatGPT access**.
 
 The connector shows active Personal task titles, flags, repeat status, and creation times. It includes the last completion time for a repeating task when available. Task descriptions, completed task details, journals, and the Work workspace stay private. Stop sharing from **Disconnect ChatGPT**.
 
@@ -16,7 +16,15 @@ Task creation and completion use the connection's task write permission. To move
 
 Android 1.13 registers a public encryption key during its first Personal sync after the update. After registration, ChatGPT can save new Personal notes, create and complete tasks, and apply approved Trash actions while all devices are offline. JNotes supplies the existing encrypted task content to the Android and web readers so that private descriptions are preserved, including on recurring successors. JNotes sync downloads the committed revisions during ordinary use. Update any other Android installations before registering this capability so they can read the new revisions.
 
-Reading and editing an existing note still uses an unlocked Personal website or an Android app sync. Android schedules sync on launch, after local edits, on return to the app, and periodically as Android allows.
+## Hosted editing of existing notes (production, 1.14.0+)
+
+Hosted editing is already live behind the production JNotes connector. It is opt-in per Personal note. In an unlocked production client, enable hosted editing for the specific note before using it from ChatGPT. The connector reports whether each shared note uses `hosted` or `device` mode.
+
+- **Hosted:** Once the named note is approved in the current conversation, reads and revision-checked edits are synchronous; the phone, browser and AI PC do not need to remain online.
+- **Device:** Existing-note reads and edits still wait for an unlocked Personal website or an Android app sync. Android schedules sync on launch, after local edits, on return to the app, and periodically as Android allows. Opening the app and completing sync resolves queued device actions; hosting enrollment is the alternative for future offline editing.
+- Changing a note's access mode revokes old grants and queued actions. Request a fresh in-chat **Read + edit** approval after enabling hosted editing. A queued, missing, or expired result is not proof that an edit applied. Read the current revision and verify the write result, then read back if needed; avoid duplicate retries after an ambiguous response.
+
+Hosted editing does not grant access automatically: the owner still approves each named note per conversation. Disabling hosted editing revokes hosted access; ordinary encrypted vault data and device notes remain intact.
 
 ## Deployment
 
