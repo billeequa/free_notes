@@ -1,7 +1,7 @@
-# JNotes 1.14.0
+# JNotes 1.14.1
 
-- Enable hosted editing for selected Personal notes in ChatGPT access settings. Each chat still needs approval for the specific note.
-- Hosted saves use the existing encrypted revision history. When the phone reconnects, ordinary sync downloads the committed edit and preserves a competing phone draft for review.
-- Hosted editing is off for existing and future notes until you choose otherwise. Work, journals, Double X entries and tasks retain their existing access rules.
+- Fix the Android sync-conflict dialog so all resolution choices remain accessible while the comparison scrolls.
+- Highlight phone-only and web-only changes, with a full comparison option and no character truncation.
+- Review current saved phone and cloud versions, including pre-existing pending conflicts. If either changes during review, review the updated comparison before resolving.
 
-Install the permanently signed jnotes-40.apk in place over your existing installation. An in-place update keeps your local files, sync queue, and saved settings. Check that the app shows the existing notebook and normal sync before enabling hosted editing.
+Install the permanently signed jnotes-41.apk in place over your existing installation. Do not uninstall the app or clear its data; the existing sync queue and files are retained.

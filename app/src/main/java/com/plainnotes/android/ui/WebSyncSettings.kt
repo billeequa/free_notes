@@ -87,10 +87,22 @@ fun WebSyncSettings(workspace: Workspace = Workspace.PERSONAL) {
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     DisposableEffect(Unit) { onDispose {setup?.key?.fill(0);setup?.recoveryCode=null} }
-    LaunchedEffect(expanded,enabled) {
+    LaunchedEffect(expanded,enabled,workspace) {
         if(expanded)while(true) {
             status=prefs.getString(statusKey,"Saved on phone")!!
-            if(enabled){counts=withContext(Dispatchers.IO){SyncRuntime.store(context,workspace).count()};conflicts=withContext(Dispatchers.IO){SyncRuntime.store(context,workspace).conflicts()}}
+            if(enabled){
+                counts=withContext(Dispatchers.IO){SyncRuntime.store(context,workspace).count()}
+                conflicts=withContext(Dispatchers.IO){SyncRuntime.store(context,workspace).conflicts()}
+                val reviewed=comparison
+                if(reviewed!=null && !busy) {
+                    val latest=conflicts.find {it.getString("id")==reviewed.getString("id")}
+                    if(latest==null) {comparison=null;error="This conflict is no longer pending."}
+                    else if(!sameConflictVersion(reviewed,latest)) {
+                        comparison=latest
+                        error="Versions changed. Review the updated comparison before choosing."
+                    }
+                }
+            }
             delay(1500)
         }
     }
@@ -126,7 +138,7 @@ fun WebSyncSettings(workspace: Workspace = Workspace.PERSONAL) {
                     Button(enabled=!busy&&repairText=="REPAIR",onClick={run{withContext(Dispatchers.IO){SyncRuntime.repair(context,workspace)};repairText=""}}){Text("Back up and repair cloud link")}
                 }
                 conflicts.forEach { conflict ->
-                    OutlinedButton(onClick={comparison=conflict}){Text("Resolve: "+conflict.getJSONObject("local").optString("title","Untitled"))}
+                    OutlinedButton(enabled=!busy,onClick={error=null;comparison=conflict}){Text("Resolve: "+conflict.getJSONObject("local").optString("title","Untitled"))}
                 }
             } else if(setup==null) {
                 Text("Use the same email and password as the website.",style=MaterialTheme.typography.bodySmall)
@@ -176,20 +188,20 @@ fun WebSyncSettings(workspace: Workspace = Workspace.PERSONAL) {
             }
         }
         if(busy)LinearProgressIndicator(modifier=Modifier.fillMaxWidth())
-        error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
+        if(comparison==null) error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
     }
     if (confirmDisable) AlertDialog(onDismissRequest={confirmDisable=false}, title={Text("Turn off sync?")},
         text={Text("This turns off sync for Personal and Work. Phone files and cloud copies are kept.")},
         confirmButton={Button(onClick={confirmDisable=false;SyncRuntime.disable(context);enabled=false;setup=null}){Text("Turn off")}},
         dismissButton={FilledTonalButton(onClick={confirmDisable=false}){Text("Cancel")}})
-    comparison?.let {conflict ->
-        AlertDialog(onDismissRequest={comparison=null},title={Text("Resolve sync conflict")},text={
-            Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                Text("Both versions are preserved until you choose.")
-                Text("Phone: "+conflict.getJSONObject("local").let {it.optString("title")+"\n"+it.optString("body").ifEmpty {it.optString("description")}}.take(1500))
-                Text("Cloud: "+conflict.getJSONObject("remote_content").let {it.optString("title")+"\n"+it.optString("body").ifEmpty {it.optString("description")}}.take(1500))
-                for((choice,label)in listOf("local" to "Keep Phone","remote" to "Keep Web","both" to "Save Both"))Button(onClick={run{withContext(Dispatchers.IO){SyncRuntime.resolve(context,conflict.getString("id"),choice,workspace)};comparison=null}},enabled=!busy){Text(label)}
-            }
-        },confirmButton={FilledTonalButton(onClick={comparison=null}){Text("Later")}})
+    comparison?.let { conflict ->
+        SyncConflictDialog(conflict, busy, error,
+            onDismiss={comparison=null;error=null},
+            onResolve={choice -> run {
+                withContext(Dispatchers.IO){SyncRuntime.resolve(context,conflict,choice,workspace)}
+                comparison=null
+                conflicts=withContext(Dispatchers.IO){SyncRuntime.store(context,workspace).conflicts()}
+            }}
+        )
     }
 }

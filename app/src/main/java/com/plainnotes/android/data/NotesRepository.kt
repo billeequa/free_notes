@@ -570,7 +570,7 @@ class NotesRepository(private val context: Context, val workspace: Workspace = W
     }
 
     /** CAS against current phone bytes; never apply a pull over a newer local edit. */
-    suspend fun applySyncRecord(payload: org.json.JSONObject, deleted: Boolean, expected: String?, local: String?, store: com.plainnotes.android.sync.SyncStore): String? = withContext(Dispatchers.IO) {
+    suspend fun applySyncRecord(payload: org.json.JSONObject, deleted: Boolean, expected: String?, local: String?, store: com.plainnotes.android.sync.SyncStore, onApplied: ((String) -> Unit)? = null): String? = withContext(Dispatchers.IO) {
         require(store.workspace == workspace) { "Sync workspace mismatch" }
         val id=payload.getString("id")
         com.plainnotes.android.sync.SyncPayload.validate(payload,id)
@@ -583,7 +583,7 @@ class NotesRepository(private val context: Context, val workspace: Workspace = W
                 if(!deleted) updated.add(com.plainnotes.android.sync.SyncPayload.todo(payload))
                 updated.sortBy {it.addedAt.toInstant()}
                 val file=safeFindFile(root,TodoFileParser.FILE_NAME) ?: root.createFile(TEXT_MIME_TYPE,TodoFileParser.FILE_NAME) ?: throw IOException("Unable to apply task")
-                writeText(file.uri,TodoFileParser.serialize(updated));"task:$id"
+                writeText(file.uri,TodoFileParser.serialize(updated));"task:$id".also {onApplied?.invoke(it)}
             }
         } else storageMutex.withLock {
             val uri=local?.takeIf {it.startsWith("note:")}?.removePrefix("note:")
@@ -598,13 +598,13 @@ class NotesRepository(private val context: Context, val workspace: Workspace = W
                 // Reuse the current file: existing pending-writes provides crash-safe verified replacement.
                 writeText(source.uri,NoteFileParser.serialize(proposed.textContent()))
                 publishSyncedNote(proposed,uri)
-                return@withContext "note:${source.uri}"
+                return@withContext "note:${source.uri}".also {onApplied?.invoke(it)}
             }
             val intent=org.json.JSONObject().put("id",id).put("payload",payload).put("deleted",deleted)
                 .put("source",uri ?: org.json.JSONObject.NULL).put("expected",expected ?: org.json.JSONObject.NULL)
                 .put("target_name","jnotes-sync-$id-${if(deleted) "trash" else "active"}.txt")
             store.setApply(id,intent) // Durable before creating or moving any provider file.
-            finishSyncIntent(intent,store,requireRootDirectory(),requireTrashDirectory())
+            finishSyncIntent(intent,store,requireRootDirectory(),requireTrashDirectory()).also {onApplied?.invoke(it)}
         }
     }
 

@@ -61,6 +61,11 @@ class SyncWorker(context: Context, params: WorkerParameters): CoroutineWorker(co
                 suspend fun acceptRemote(remote:JSONObject) {
                     val id=remote.getString("id");val payload=decrypt(remote);val record=store.record(id)
                     if(record!=null && record.revision>=remote.getLong("revision"))return
+                    // Once review is pending, advance its cloud snapshot without silently
+                    // applying/merging a newer revision or leaving the user with an obsolete choice.
+                    if(record!=null && store.conflict(id)!=null) {
+                        store.conflict(id,JSONObject(record.content),record.deleted,remote,payload);return
+                    }
                     val pending=store.operation(id)?.takeIf {it.op==remote.optString("op_id")}
                     if(pending!=null){store.acknowledge(pending,remote.getLong("revision"),remote.getLong("seq"));return}
                     if(record!=null && record.content==SyncPayload.canonical(payload) && record.deleted==remote.getBoolean("deleted")) {
@@ -81,6 +86,21 @@ class SyncWorker(context: Context, params: WorkerParameters): CoroutineWorker(co
                     if(target==null) throw java.io.IOException("Local edit changed while syncing; retrying safely")
                     store.accept(id,target,remote,payload);applied=true
                 }
+                // Older clients could advance the feed past a newer revision while keeping
+                // only the first conflict snapshot. Recover the latest authenticated version
+                // through existing per-record history, without resetting the cursor.
+                val legacyConflicts=store.conflicts().filter {store.needsConflictRefresh(it)}
+                for(conflict in legacyConflicts.take(5)) {
+                    val id=conflict.getString("id")
+                    val latest=org.json.JSONArray(api.rpc("get_history",JSONObject().put("p_id",id))).optJSONObject(0)
+                        ?: throw SyncApi.CloudChanged()
+                    require(latest.getString("id")==id)
+                    require(latest.getLong("revision")>=conflict.getJSONObject("remote").getLong("revision"))
+                    val r=store.record(id) ?: error("Conflict record unavailable")
+                    store.conflict(id,JSONObject(r.content),r.deleted,latest,decrypt(latest))
+                    store.markConflictRefreshed(id)
+                }
+                if(legacyConflicts.size>5) {SyncRuntime.schedule(c,continuation=true);return@withLock Result.success()}
                 var cursor=store.meta("cursor","0").toLong()
                 val page=JSONObject(api.rpc("get_changes",JSONObject().put("p_epoch",store.meta("epoch")).put("p_after",cursor).put("p_limit",20)))
                 val changes=page.getJSONArray("changes")

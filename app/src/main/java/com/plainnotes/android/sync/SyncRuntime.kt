@@ -228,24 +228,48 @@ object SyncRuntime {
         }finally{key.fill(0)}
     }
 
-    suspend fun resolve(c: Context,id: String,choice: String,workspace: Workspace = Workspace.PERSONAL) {
-        val s=store(c,workspace);val conflict=s.conflicts().first {it.getString("id")==id};val r=s.record(id)?:return
+    suspend fun resolve(c: Context,reviewed: JSONObject,choice: String,workspace: Workspace = Workspace.PERSONAL) = workerMutex.withLock {
+        require(choice in setOf("local","remote","both"))
+        val id=reviewed.getString("id")
+        val s=store(c,workspace)
+        val conflict=s.conflict(id) ?: error("This conflict is no longer pending.")
+        val r=s.record(id) ?: error("Phone record unavailable. Both versions remain preserved.")
+        if(s.needsConflictRefresh(conflict)) {
+            schedule(c,continuation=true)
+            error("Refreshing the cloud version. Wait for sync and review the comparison again.")
+        }
+        check(sameConflictVersion(reviewed,conflict)) { "Versions changed. Review the updated comparison before choosing." }
+        check(r.local.removePrefix("note:") !in editing) { "Finish editing this record before resolving." }
         val remote=conflict.getJSONObject("remote");val rp=conflict.getJSONObject("remote_content")
         val phone=JSONObject(r.content);val repository=NotesRepository(c,workspace)
         if(choice=="remote") {
             val archived=JSONObject(phone.toString()).put("id",UUID.randomUUID().toString()).put("title",phone.getString("title")+" (discarded conflict)")
             val archivedLocal=repository.applySyncRecord(archived,true,null,null,s) ?: error("Cannot preserve discarded conflict")
             s.idFor(archivedLocal);s.capture(archivedLocal,archived,true)
-            val local=repository.applySyncRecord(rp,remote.getBoolean("deleted"),r.content,r.local,s) ?: error("Finish editing this record before resolving")
-            s.accept(id,local,remote,rp)
+            val expected=if(r.deleted && phone.getString("kind")=="task") null else r.content
+            repository.applySyncRecord(rp,remote.getBoolean("deleted"),expected,r.local,s) { local ->
+                // Commit the sidecar before releasing the repository lock. A later phone save
+                // must be queued on top of this resolution, never overwritten by it.
+                s.acceptReviewedConflict(reviewed,local,keepPhone=false)
+            } ?: error("Finish editing this record before resolving")
         }else {
-            s.accept(id,r.local,remote,rp,phone,r.deleted)
             if(choice=="both") {
                 val copy=JSONObject(rp.toString()).put("id",UUID.randomUUID().toString()).put("title",rp.getString("title")+" (conflict copy)")
-                val local=repository.applySyncRecord(copy,remote.getBoolean("deleted"),null,null,s) ?: error("Cannot save conflict copy")
-                s.capture(local,copy,remote.getBoolean("deleted"))
+                val copyDeleted=remote.getBoolean("deleted") && rp.getString("kind")!="task"
+                val local=repository.applySyncRecord(copy,copyDeleted,null,null,s) ?: error("Cannot save conflict copy")
+                s.capture(local,copy,copyDeleted)
             }
+            s.acceptReviewedConflict(reviewed,r.local,keepPhone=true)
         }
-        s.clearConflict(id);localChanges.tryEmit(Unit);schedule(c)
+        localChanges.tryEmit(Unit);schedule(c,continuation=true)
     }
 }
+
+/** A resolution must apply to the same versions the user actually reviewed. */
+internal fun sameConflictVersion(a: JSONObject, b: JSONObject): Boolean =
+    a.getString("id")==b.getString("id") &&
+        a.getBoolean("local_deleted")==b.getBoolean("local_deleted") &&
+        SyncPayload.canonical(a.getJSONObject("local"))==SyncPayload.canonical(b.getJSONObject("local")) &&
+        a.getJSONObject("remote").getLong("revision")==b.getJSONObject("remote").getLong("revision") &&
+        a.getJSONObject("remote").getBoolean("deleted")==b.getJSONObject("remote").getBoolean("deleted") &&
+        SyncPayload.canonical(a.getJSONObject("remote_content"))==SyncPayload.canonical(b.getJSONObject("remote_content"))

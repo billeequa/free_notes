@@ -61,6 +61,54 @@ class SyncStoreTest {
         store.acknowledge(store.pending().single(),3,3)
         assertFalse(store.pending().single().deleted);assertEquals(3,store.pending().single().expected)
     }
+    @Test fun pendingConflictTracksLatestPhoneAndCloudAndRejectsOldReview() {
+        val local="note:content://test/conflict"
+        val id=store.idFor(local)
+        val phone=SyncPayload.newPersonalNote(id,"note","phone draft",date)
+        val web=SyncPayload.newPersonalNote(id,"note","web draft",date)
+        fun remote(revision: Long)=JSONObject().put("id",id).put("revision",revision).put("seq",revision).put("deleted",false)
+        store.capture(local,phone,false);store.acknowledge(store.pending().single(),1,1)
+        val edited=JSONObject(phone.toString()).put("body","phone edit")
+        store.capture(local,edited,false)
+        store.conflict(id,edited,false,remote(2),web)
+        val reviewed=store.conflict(id)!!
+        assertTrue(sameConflictVersion(reviewed,store.conflict(id)!!))
+        val newerPhone=JSONObject(phone.toString()).put("body","later phone edit")
+        store.capture(local,newerPhone,false)
+        assertEquals("later phone edit",store.conflict(id)!!.getJSONObject("local").getString("body"))
+        assertFalse(sameConflictVersion(reviewed,store.conflict(id)!!))
+        val newerWeb=JSONObject(web.toString()).put("body","later web edit")
+        store.conflict(id,edited,false,remote(4),newerWeb)
+        // Older feed item cannot replace the newer version returned by a push conflict.
+        store.conflict(id,edited,false,remote(3),web)
+        val latest=store.conflict(id)!!
+        assertEquals(4L,latest.getJSONObject("remote").getLong("revision"))
+        assertEquals("later web edit",latest.getJSONObject("remote_content").getString("body"))
+        assertEquals("later phone edit",latest.getJSONObject("local").getString("body"))
+        assertTrue(store.pending().isEmpty())
+        try {
+            store.acceptReviewedConflict(reviewed,local,keepPhone=true)
+            fail("An outdated review must not resolve a conflict")
+        } catch (_: IllegalStateException) { }
+        assertNotNull(store.conflict(id))
+        assertTrue(store.pending().isEmpty())
+        store.acceptReviewedConflict(latest,local,keepPhone=true)
+        assertNull(store.conflict(id))
+        assertEquals(4L,store.pending().single().expected)
+        assertEquals("later phone edit",JSONObject(store.pending().single().content).getString("body"))
+    }
+    @Test fun legacyConflictNeedsRefreshIfFeedAdvancedBeyondSnapshot() {
+        val local="note:content://test/legacy"
+        val id=store.idFor(local)
+        val phone=SyncPayload.newPersonalNote(id,"note","phone",date)
+        store.capture(local,phone,false)
+        store.conflict(id,phone,false,JSONObject().put("id",id).put("revision",2).put("seq",8).put("deleted",false),phone)
+        store.clearMeta("conflict_snapshot_v2:$id")
+        store.setMeta("cursor","12")
+        assertTrue(store.needsConflictRefresh(store.conflict(id)!!))
+        store.markConflictRefreshed(id)
+        assertFalse(store.needsConflictRefresh(store.conflict(id)!!))
+    }
     @Test fun taskMergePreservesDisjointCompletionAndFlagChangesAndRejectsSameField() {
         val item=TodoItem(title="initial",addedAt=date);val b=SyncPayload.task(item)
         val local=SyncPayload.task(item.copy(title="phone"));val remote=SyncPayload.task(item.copy(completedAt=date.plusHours(1)))
