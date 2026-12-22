@@ -917,9 +917,6 @@ a { color: var(--green); }
 .page-ribbon .toolbar button { white-space: nowrap; padding: 0.45rem 0.7rem; font-size: 0.86rem; }
 .page-ribbon .list-toggle { display: grid; place-items: center; padding: 0.5rem; }
 .nav-icon { display: inline-block; width: 1.2rem; height: 1.2rem; vertical-align: -0.15em; }
-.document-menu { position: relative; }
-.document-menu .menu { top: calc(100% + 0.35rem); }
-.document-menu .menu button { white-space: normal; }
 .content { gap: 1rem; }
 .content.with-editor { grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.25fr); }
 .content.list-collapsed { grid-template-columns: minmax(0, 1fr); }
@@ -1008,11 +1005,101 @@ a { color: var(--green); }
 .document-card-actions .card-menu { top: 50%; right: calc(100% + 0.3rem); left: auto; transform: translateY(-50%); min-width: 150px; }
 .task-content .editor textarea { min-height: clamp(8rem, 35vh, 19rem); padding-bottom: 1rem; }
 @media (min-width: 1001px) {
-  .content.notebook-content.with-editor:not(.list-collapsed) {
-    grid-template-columns: minmax(230px, 0.7fr) minmax(0, 1.7fr);
-  }
   .task-content.with-editor > .editor {
     align-self: start;
     max-height: calc(100% - 2.5rem);
   }
+}
+
+
+/* Narrow, adjustable navigation and document panes. Scrolling stays enabled. */
+.resize-handle {
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  z-index: 4;
+}
+.resize-handle::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  width: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: transparent;
+  border-radius: 2px;
+}
+.resize-handle:hover::after, .resize-handle.dragging::after, .resize-handle:focus-visible::after {
+  background: var(--green);
+}
+.resize-handle:focus-visible { outline: 2px solid var(--green); outline-offset: 1px; }
+.nav-resizer, .note-list-resizer { display: none; }
+.notebook-content.with-editor .record-list {
+  scrollbar-width: none;
+  scrollbar-gutter: auto;
+}
+.notebook-content.with-editor .record-list::-webkit-scrollbar { display: none; }
+.notebook-content .document-editor-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.document-editor-heading .title-input {
+  flex: 1;
+  min-width: 0;
+  width: 0;
+  padding: 0.1rem 0 0.25rem;
+}
+.document-editor-heading .editor-toolbar {
+  flex: 0 1 auto;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  text-align: right;
+}
+.document-editor-heading .editor-toolbar span { max-width: 12rem; overflow-wrap: anywhere; }
+.notebook-content .editor-date { margin-bottom: 0.35rem; }
+.notebook-content .editor textarea { padding-top: 0.15rem; }
+.notebook-content.with-editor .document-card-shell .document-card {
+  padding: 0.9rem 2.5rem 0.9rem 0.85rem;
+}
+.notebook-content.with-editor .document-card h2 { font-size: 1.15rem; }
+.notebook-content.with-editor .document-card-actions { inset-inline-end: 0.45rem; }
+/* Keep two actions readable and inside even a very narrow list. */
+.document-card-actions .card-menu {
+  min-width: 0;
+  width: min(160px, calc(100cqw - 3rem));
+}
+.document-card-actions .card-menu button { padding: 0.45rem 0.6rem; overflow-wrap: anywhere; }
+@media (min-width: 651px) {
+  .workspace > aside {
+    width: clamp(146px, var(--nav-width, 168px), min(360px, 35vw));
+    padding-inline: 0.65rem;
+  }
+  .workspace > aside .brand { gap: 0.45rem; }
+  .workspace > aside > .eyebrow { margin-inline: 0.3rem; }
+  .workspace nav button { gap: 0.5rem; padding: 0.65rem 0.4rem; }
+  .workspace nav button > span { flex: 0 0 1.15rem; width: 1.15rem; }
+  .workspace nav small { font-size: 0.7rem; }
+  .nav-resizer {
+    display: block;
+    position: absolute;
+    inset-block: 0;
+    right: -5px;
+    width: 10px;
+    z-index: 6;
+  }
+}
+@media (min-width: 1001px) {
+  .content.notebook-content.with-editor:not(.list-collapsed) {
+    grid-template-columns: minmax(150px, min(var(--note-list-width, 20%), 55%)) 9px minmax(0, 1fr);
+    gap: 0.4rem;
+  }
+  .note-list-resizer { display: block; }
+}
+@media (max-width: 650px) {
+  .document-editor-heading { gap: 0.4rem; }
+  .document-editor-heading .title-input { font-size: 1.5rem; }
+  .document-editor-heading .editor-toolbar { max-width: 43%; }
 }

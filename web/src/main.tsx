@@ -25,6 +25,64 @@ const themes = {
   snow: "Snow", rose: "Rose", lavender: "Lavender", amoled: "OLED black",
 };
 type Theme = keyof typeof themes;
+const defaultNavWidth = 168;
+const defaultNoteListPercent = 20;
+function clamp(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value));
+}
+function readWidthPreference(key: string, fallback: number, min: number, max: number) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw !== null && raw.trim() !== "") {
+      const value = Number(raw);
+      if (Number.isFinite(value)) return clamp(value, min, max);
+    }
+  } catch { /* Optional layout preference. */ }
+  return fallback;
+}
+function ResizeHandle({ className, label, value, min, max, unit, getWidth, onResize, onReset }: {
+  className: string;
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  unit: string;
+  getWidth: () => number;
+  onResize: (width: number) => void;
+  onReset: () => void;
+}) {
+  const drag = useRef<{ pointer: number; startX: number; startWidth: number } | null>(null);
+  const [dragging, setDragging] = useState(false);
+  function finish(event: React.PointerEvent<HTMLDivElement>) {
+    if (drag.current?.pointer !== event.pointerId) return;
+    drag.current = null;
+    setDragging(false);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+  }
+  return <div className={`resize-handle ${className}${dragging ? " dragging" : ""}`}
+    role="separator" aria-orientation="vertical" aria-label={label}
+    aria-valuemin={min} aria-valuemax={max} aria-valuenow={Math.round(value)}
+    aria-valuetext={`${Math.round(value)}${unit}`} tabIndex={0}
+    title={`${label} (drag, arrow keys, or double-click to reset)`}
+    onPointerDown={(event) => {
+      if (event.button !== 0 || drag.current) return;
+      event.preventDefault();
+      drag.current = { pointer: event.pointerId, startX: event.clientX, startWidth: getWidth() };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      setDragging(true);
+    }}
+    onPointerMove={(event) => {
+      const current = drag.current;
+      if (current?.pointer === event.pointerId) onResize(current.startWidth + event.clientX - current.startX);
+    }}
+    onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}
+    onDoubleClick={onReset}
+    onKeyDown={(event) => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      onResize(getWidth() + (event.key === "ArrowLeft" ? -1 : 1) * (event.shiftKey ? 30 : 10));
+    }} />;
+}
 const symbols: Record<string, string> = {
   urgent: "🚨",
   important: "❗",
@@ -91,8 +149,25 @@ function App() {
     [version, update] = useState(0),
     [selected, setSelected] = useState<string | null>(null);
   const [documentListCollapsed, setDocumentListCollapsed] = useState(false);
-  const [documentMenuOpen, setDocumentMenuOpen] = useState(false);
-  const documentMenuRef = useRef<HTMLDivElement>(null);
+  const [navWidth, setNavWidth] = useState(() => readWidthPreference("jnotes-nav-width", defaultNavWidth, 146, 360));
+  const [noteListPercent, setNoteListPercent] = useState(() => readWidthPreference("jnotes-note-list-percent", defaultNoteListPercent, 15, 55));
+  const asideRef = useRef<HTMLElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const selectedRef = useRef<string | null>(selected);
+  selectedRef.current = selected;
+  function selectEntry(id: string | null) {
+    selectedRef.current = id;
+    setSelected(id);
+  }
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem("jnotes-nav-width", String(navWidth));
+        localStorage.setItem("jnotes-note-list-percent", String(noteListPercent));
+      } catch { /* Optional layout preferences. */ }
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [navWidth, noteListPercent]);
   const [cardMenuId, setCardMenuId] = useState<string | null>(null);
   const cardMenuRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLElement>(null);
@@ -107,6 +182,11 @@ function App() {
     >(null),
     [completion, setCompletion] = useState<string | null>(null),
     [archive, setArchive] = useState<Set<string>>(new Set());
+  const historyPanelRef = useRef<HTMLDivElement>(null);
+  const historyVisible = history !== null;
+  useLayoutEffect(() => {
+    if (historyVisible) historyPanelRef.current?.scrollIntoView({ block: "nearest" });
+  }, [historyVisible, selected]);
   const inFlight = useRef(false),
     revision = useRef(0),
     dirtyRef = useRef(false),
@@ -196,7 +276,7 @@ function App() {
           setReady(false);
           if (!unsaved) {
             setDraft(null);
-            setSelected(null);
+            selectEntry(null);
           }
           setHistory(null);
           setMessage(
@@ -363,27 +443,8 @@ function App() {
     return () => window.removeEventListener("keydown", shortcut);
   }, [ready, draft, busy, cloud, version]);
   useEffect(() => {
-    setDocumentMenuOpen(false);
     setCardMenuId(null);
-  }, [selected, tab]);
-  useEffect(() => {
-    if (!documentMenuOpen) return;
-    const outside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !documentMenuRef.current?.contains(event.target)) setDocumentMenuOpen(false);
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setDocumentMenuOpen(false);
-        documentMenuRef.current?.querySelector("button")?.focus();
-      }
-    };
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", escape);
-    return () => {
-      document.removeEventListener("pointerdown", outside);
-      document.removeEventListener("keydown", escape);
-    };
-  }, [documentMenuOpen]);
+  }, [selected, tab, documentListCollapsed]);
   useEffect(() => {
     if (!cardMenuId) return;
     const outside = (event: PointerEvent) => {
@@ -421,7 +482,7 @@ function App() {
     if (dirty && !(await save())) return;
     setTab(next);
     setDocumentListCollapsed(false);
-    setSelected(null);
+    selectEntry(null);
     setDraft(null);
     setBase(undefined);
     setHistory(null);
@@ -439,15 +500,16 @@ function App() {
     // Full navigation discards this scope's decrypted records and keys.
     window.location.assign(workspaceDestination(workOnly, workspace));
   }
-  async function openEntry(e: Entry) {
-    if (dirty && !(await save())) return;
+  async function openEntry(e: Entry): Promise<boolean> {
+    if (dirtyRef.current && !(await save())) return false;
     restoreNoteId.current = null;
-    setSelected(e.payload.id);
+    selectEntry(e.payload.id);
     setDraft({ ...e.payload });
     setBase(e);
     setDirty(false);
     setSaveState("Synced");
     setHistory(null);
+    return true;
   }
   async function create(kind: "note" | "journal" | "task") {
     if (dirty && !(await save())) return;
@@ -465,7 +527,7 @@ function App() {
         p.title = `${stem} ${roman(i)}`;
       }
     }
-    setSelected(p.id);
+    selectEntry(p.id);
     setBase(undefined);
     edit(p);
     setHistory(null);
@@ -498,30 +560,49 @@ function App() {
       setMessage((error as Error).message);
     } finally { update(v => v + 1); setBusy(false); }
   }
-  async function showHistory() {
-    if (!cloud || !selected) return;
+  async function showHistory(id = selected) {
+    if (!cloud || !id) return;
     try {
-      const rows = await cloud.history(selected);
-      setHistory(
-        await Promise.all(
-          rows.map(async (r) => ({
-            remote: r,
-            payload: await cloud.decrypt(r),
-          })),
-        ),
-      );
+      const rows = await cloud.history(id);
+      const revisions = await Promise.all(rows.map(async (r) => ({
+        remote: r,
+        payload: await cloud.decrypt(r),
+      })));
+      if (selectedRef.current === id && readyRef.current) setHistory(revisions);
     } catch (e) {
       setMessage((e as Error).message);
     }
   }
+  async function showOlderHistory() {
+    if (!cloud || !selected || !history?.length) return;
+    const id = selected;
+    const before = history.at(-1)!.remote.revision;
+    try {
+      const rows = await cloud.history(id, before);
+      const more = await Promise.all(rows.map(async (r) => ({
+        remote: r,
+        payload: await cloud.decrypt(r),
+      })));
+      if (selectedRef.current !== id || !readyRef.current) return;
+      setHistory(current => current && current.at(-1)?.remote.revision === before ? [...current, ...more] : current);
+    } catch (e) {
+      setMessage((e as Error).message);
+    }
+  }
+  async function showCardHistory(entry: Entry) {
+    setCardMenuId(null);
+    const id = entry.payload.id;
+    if (selectedRef.current !== id && !(await openEntry(entry))) return;
+    await showHistory(id);
+  }
   async function closeEditor() {
     if (dirtyRef.current && !(await save())) return;
-    setSelected(null);
+    selectEntry(null);
     setDraft(null);
     setBase(undefined);
     setHistory(null);
     setDocumentListCollapsed(false);
-    setDocumentMenuOpen(false);
+    setCardMenuId(null);
   }
   async function trashSelected() {
     if (!cloud || !draftRef.current || busy || inFlight.current) return;
@@ -529,12 +610,12 @@ function App() {
     if (dirtyRef.current && !(await save())) return;
     const current = cloud.entries.get(id);
     if (!current || !(await mutate(current, current.payload, true))) return;
-    setSelected(null);
+    selectEntry(null);
     setDraft(null);
     setBase(undefined);
     setHistory(null);
     setDocumentListCollapsed(false);
-    setDocumentMenuOpen(false);
+    setCardMenuId(null);
   }
   async function trashDocumentCard(entry: Entry) {
     if (!cloud || busy || inFlight.current) return;
@@ -554,7 +635,7 @@ function App() {
       setReady(false);
       setDraft(null);
       setBase(undefined);
-      setSelected(null);
+      selectEntry(null);
       setHistory(null);
       setMessage("Signed out. Phone files remain available.");
     }
@@ -850,8 +931,9 @@ function App() {
   if (authorizingChatGpt)
     return <ChatGptConsent cloud={cloud!} request={chatGptAvailable(cloud!) ? chatGptRequest : null} />;
   return (
-    <div className={`workspace${showWorkspaceSwitch ? " has-workspace-switch" : ""}`}>
-      <aside>
+    <div className={`workspace${showWorkspaceSwitch ? " has-workspace-switch" : ""}`}
+      style={{ "--nav-width": `${navWidth}px`, "--note-list-width": `${noteListPercent}%` } as React.CSSProperties}>
+      <aside ref={asideRef}>
         <div className="brand">
           <span>J</span> JNotes
         </div>
@@ -889,6 +971,11 @@ function App() {
           <small>{email}</small>
           <button onClick={() => void logout()}>Sign out</button>
         </div>
+        <ResizeHandle className="nav-resizer" label="Resize navigation sidebar"
+          value={navWidth} min={146} max={360} unit=" px"
+          getWidth={() => asideRef.current?.getBoundingClientRect().width ?? navWidth}
+          onResize={(width) => setNavWidth(clamp(width, 146, Math.min(360, window.innerWidth * 0.35)))}
+          onReset={() => setNavWidth(defaultNavWidth)} />
       </aside>
       {showWorkspaceSwitch && <button className="workspace-switch" disabled={busy}
         aria-label={workMode ? "Switch to Personal mode. Sign-in required." : "Switch to Work mode. Sign-in required."}
@@ -952,15 +1039,6 @@ function App() {
             >
               ↻ Sync
             </button>
-            {isDocumentTab && <div className="document-menu" ref={documentMenuRef}>
-              <button className="overflow-toggle" aria-label="Document actions" aria-expanded={documentMenuOpen}
-                aria-controls="document-actions" disabled={!selected || !draft || busy}
-                onClick={() => setDocumentMenuOpen(v => !v)}>•••</button>
-              {documentMenuOpen && <div id="document-actions" className="menu">
-                <button disabled={!base} onClick={() => { setDocumentMenuOpen(false); void showHistory(); }}>Version history</button>
-                <button disabled={!base || saveState === "Saving…"} onClick={() => { setDocumentMenuOpen(false); void trashSelected(); }}>Move to Trash</button>
-              </div>}
-            </div>}
           </div>
         </header>
         {message && (
@@ -992,7 +1070,7 @@ function App() {
                       void cloud!
                         .resolve(id, choice)
                         .then(() => {
-                          setSelected(null);
+                          selectEntry(null);
                           setDraft(null);
                           setDirty(false);
                           update((v) => v + 1);
@@ -1101,7 +1179,7 @@ function App() {
           </section>
         ) : (
           <>
-            <div className={`content ${tab === "task" ? "task-content" : "document-content"} ${isDocumentTab ? "notebook-content" : ""} ${selected ? "with-editor" : ""} ${isDocumentTab && selected && documentListCollapsed ? "list-collapsed" : ""}`}>
+            <div ref={contentRef} className={`content ${tab === "task" ? "task-content" : "document-content"} ${isDocumentTab ? "notebook-content" : ""} ${selected ? "with-editor" : ""} ${isDocumentTab && selected && documentListCollapsed ? "list-collapsed" : ""}`}>
               <section id="document-list" className="record-list" ref={listRef} aria-label={tab === "task" ? "Tasks" : "Documents"}>
                 {tab === "task" ? (
                   <>
@@ -1172,6 +1250,8 @@ function App() {
                             {cardMenuId === e.payload.id && (
                               <div className="menu card-menu" id={`card-actions-${e.payload.id}`}>
                                 <button disabled={busy || saveState === "Saving…"}
+                                  onClick={() => void showCardHistory(e)}>Version history</button>
+                                <button disabled={busy || saveState === "Saving…"}
                                   onClick={() => void trashDocumentCard(e)}>Move to Trash</button>
                               </div>
                             )}
@@ -1195,29 +1275,42 @@ function App() {
                   </div>
                 )}
               </section>
+              {isDocumentTab && selected && draft && !documentListCollapsed && (
+                <ResizeHandle className="note-list-resizer" label="Resize document list"
+                  value={noteListPercent} min={15} max={55} unit="%"
+                  getWidth={() => listRef.current?.getBoundingClientRect().width ?? 160}
+                  onResize={(width) => {
+                    const contentWidth = contentRef.current?.clientWidth ?? 0;
+                    if (contentWidth > 0) setNoteListPercent(clamp(100 * Math.max(150, width) / contentWidth, 15, 55));
+                  }}
+                  onReset={() => setNoteListPercent(defaultNoteListPercent)} />
+              )}
               {selected && draft && (
                 <section className="editor panel" aria-label={draft.kind === "task" ? "Task editor" : "Document editor"}>
-                  <div className="editor-toolbar">
-                    <span role="status" className={dirty ? "pending" : ""}>
-                      {saveState}
-                    </span>
-                    <div>
-                      {!isDocumentTab && <>
-                        <button disabled={!dirty || saveState === "Saving…"} onClick={() => void save()}>Save</button>
-                        <button disabled={!base} onClick={() => void showHistory()}>History</button>
-                      </>}
-                      <button aria-label="Close editor" onClick={() => void closeEditor()}>×</button>
+                  {isDocumentTab ? (
+                    <div className="document-editor-heading">
+                      <input className="title-input" aria-label="Title" placeholder="Untitled"
+                        value={draft.title} onChange={(e) => edit({ ...draft, title: e.target.value })} />
+                      <div className="editor-toolbar">
+                        <span role="status" className={dirty ? "pending" : ""}>{saveState}</span>
+                        <button aria-label="Close editor" onClick={() => void closeEditor()}>×</button>
+                      </div>
                     </div>
-                  </div>
-                  <input
-                    className="title-input"
-                    aria-label="Title"
-                    placeholder={
-                      draft.kind === "task" ? "Task title" : "Untitled"
-                    }
-                    value={draft.title}
-                    onChange={(e) => edit({ ...draft, title: e.target.value })}
-                  />
+                  ) : (
+                    <>
+                      <div className="editor-toolbar">
+                        <span role="status" className={dirty ? "pending" : ""}>{saveState}</span>
+                        <div>
+                          <button disabled={!dirty || saveState === "Saving…"} onClick={() => void save()}>Save</button>
+                          <button disabled={!base} onClick={() => void showHistory()}>History</button>
+                          <button aria-label="Close editor" onClick={() => void closeEditor()}>×</button>
+                        </div>
+                      </div>
+                      <input className="title-input" aria-label="Title"
+                        placeholder={draft.kind === "task" ? "Task title" : "Untitled"}
+                        value={draft.title} onChange={(e) => edit({ ...draft, title: e.target.value })} />
+                    </>
+                  )}
                   <div className="editor-date">
                     {new Date(draft.created_at).toLocaleString()}
                     {draft.subtype === "double_x_day" ? " · Double X Day" : ""}
@@ -1300,7 +1393,7 @@ function App() {
                           onClick={() =>
                             void mutate(base, draft, false).then((ok) => {
                               if (ok) {
-                                setSelected(null);
+                                selectEntry(null);
                                 setDraft(null);
                                 setDirty(false);
                               }
@@ -1314,7 +1407,7 @@ function App() {
                       ) : null)}
                   </div>
                   {history && (
-                    <div className="history">
+                    <div className="history" ref={historyPanelRef}>
                       <h2>Previous versions</h2>
                       {history.map((h) => (
                         <details key={h.remote.revision}>
@@ -1343,26 +1436,7 @@ function App() {
                       ))}
                       {history.length > 0 &&
                         history.at(-1)!.remote.revision > 1 && (
-                          <button
-                            onClick={() =>
-                              void cloud!
-                                .history(
-                                  selected,
-                                  history.at(-1)!.remote.revision,
-                                )
-                                .then(async (rows) =>
-                                  setHistory([
-                                    ...history,
-                                    ...(await Promise.all(
-                                      rows.map(async (r) => ({
-                                        remote: r,
-                                        payload: await cloud!.decrypt(r),
-                                      })),
-                                    )),
-                                  ]),
-                                )
-                            }
-                          >
+                          <button onClick={() => void showOlderHistory()}>
                             Older versions
                           </button>
                         )}
