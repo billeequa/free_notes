@@ -4,8 +4,10 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class ReadingRecordTest {
     @Test fun bookRoundTripAndProgress() {
         val b = ReadingRecord(author="Émilie", medium="borrowed", lender="Friend", due="2027-01-01", page="12", notes="line 1\nline 2")
