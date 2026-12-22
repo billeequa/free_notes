@@ -983,3 +983,36 @@ a { color: var(--green); }
   .page-ribbon h1 { font-size: 1.75rem; }
   .floating-task { right: 1rem; bottom: 1rem; }
 }
+
+
+/* The document-card action button is centered on its right edge. */
+.document-card-shell { position: relative; min-width: 0; flex-shrink: 0; }
+.document-card-shell .document-card { width: 100%; }
+.notebook-content .document-card-shell .document-card { padding-inline-end: 3.15rem; }
+.document-card-shell.menu-open { z-index: 3; }
+.document-card-actions {
+  position: absolute;
+  inset-inline-end: 0.8rem;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.document-card-actions .card-overflow-toggle {
+  background: transparent;
+  border: 0;
+  padding: 0.18rem 0.35rem;
+  color: var(--muted);
+  line-height: 1;
+  font-size: 0.8rem;
+}
+.document-card-actions .card-overflow-toggle:hover { background: var(--hover); color: var(--text); }
+.document-card-actions .card-menu { top: 50%; right: calc(100% + 0.3rem); left: auto; transform: translateY(-50%); min-width: 150px; }
+.task-content .editor textarea { min-height: clamp(8rem, 35vh, 19rem); padding-bottom: 1rem; }
+@media (min-width: 1001px) {
+  .content.notebook-content.with-editor:not(.list-collapsed) {
+    grid-template-columns: minmax(230px, 0.7fr) minmax(0, 1.7fr);
+  }
+  .task-content.with-editor > .editor {
+    align-self: start;
+    max-height: calc(100% - 2.5rem);
+  }
+}
