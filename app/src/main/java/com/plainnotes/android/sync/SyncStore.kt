@@ -60,6 +60,8 @@ class SyncStore(context: Context, val workspace: Workspace = Workspace.PERSONAL)
         writableDatabase.beginTransaction()
         try {
             writableDatabase.update("records",ContentValues().apply {put("content",json);put("deleted",if(deleted)1 else 0)},"id=?",arrayOf(id))
+            // An unresolved conflict must show the current saved phone draft, not the first one.
+            writableDatabase.update("conflicts",ContentValues().apply {put("local_content",json);put("local_deleted",if(deleted)1 else 0)},"id=?",arrayOf(id))
             queue(id);writableDatabase.setTransactionSuccessful()
         }finally{writableDatabase.endTransaction()}
         return true
@@ -85,7 +87,7 @@ class SyncStore(context: Context, val workspace: Workspace = Workspace.PERSONAL)
             writableDatabase.setTransactionSuccessful()
         }finally{writableDatabase.endTransaction()}
     }
-    @Synchronized fun accept(id: String, local: String, remote: JSONObject, payload: JSONObject, current: JSONObject = payload, currentDeleted: Boolean = remote.getBoolean("deleted")) {
+    @Synchronized fun accept(id: String, local: String, remote: JSONObject, payload: JSONObject, current: JSONObject = payload, currentDeleted: Boolean = remote.getBoolean("deleted"), resolvedConflict: Boolean = false) {
         val json=SyncPayload.canonical(payload)
         writableDatabase.beginTransaction()
         try {
@@ -93,14 +95,57 @@ class SyncStore(context: Context, val workspace: Workspace = Workspace.PERSONAL)
             writableDatabase.update("records",ContentValues().apply {put("revision",remote.getLong("revision"));put("base",json);put("base_deleted",if(remote.getBoolean("deleted"))1 else 0);put("content",SyncPayload.canonical(current));put("deleted",if(currentDeleted)1 else 0)},"id=?",arrayOf(id))
             operation(id)?.let { clearMeta("hosted-save:${it.op}") }
             if(remote.getLong("revision")>0) clearMeta("new-personal:$id")
-            writableDatabase.delete("outbox","id=?",arrayOf(id));queue(id);writableDatabase.setTransactionSuccessful()
+            writableDatabase.delete("outbox","id=?",arrayOf(id));queue(id)
+            if(resolvedConflict) clearConflict(id)
+            writableDatabase.setTransactionSuccessful()
         }finally{writableDatabase.endTransaction()}
     }
-    @Synchronized fun conflict(id: String, local: JSONObject, deleted: Boolean, remote: JSONObject, payload: JSONObject) {
-        writableDatabase.insertWithOnConflict("conflicts",null,ContentValues().apply {put("id",id);put("local_content",local.toString());put("local_deleted",if(deleted)1 else 0);put("remote",remote.toString());put("remote_content",payload.toString())},SQLiteDatabase.CONFLICT_IGNORE)
+    /** Validate and rebase the exact reviewed draft in one sidecar critical section. */
+    @Synchronized fun acceptReviewedConflict(reviewed: JSONObject, local: String, keepPhone: Boolean) {
+        val id=reviewed.getString("id")
+        val latest=conflict(id) ?: error("This conflict is no longer pending.")
+        check(sameConflictVersion(reviewed,latest)) { "Versions changed. Review the updated comparison before choosing." }
+        check(!needsConflictRefresh(latest)) { "Cloud version needs refresh. Sync and review the comparison again." }
+        val remote=latest.getJSONObject("remote")
+        val payload=latest.getJSONObject("remote_content")
+        val target=if(keepPhone) (record(id) ?: error("Phone record unavailable.")).local else local
+        accept(id,target,remote,payload,
+            if(keepPhone) latest.getJSONObject("local") else payload,
+            if(keepPhone) latest.getBoolean("local_deleted") else remote.getBoolean("deleted"),
+            resolvedConflict=true)
     }
-    @Synchronized fun conflicts(): List<JSONObject> = readableDatabase.rawQuery("SELECT id,local_content,local_deleted,remote,remote_content FROM conflicts",null).use {c->buildList {while(c.moveToNext())add(JSONObject().put("id",c.getString(0)).put("local",JSONObject(c.getString(1))).put("local_deleted",c.getInt(2)!=0).put("remote",JSONObject(c.getString(3))).put("remote_content",JSONObject(c.getString(4))))}}
-    @Synchronized fun clearConflict(id: String) {writableDatabase.delete("conflicts","id=?",arrayOf(id))}
+    @Synchronized fun conflict(id: String, local: JSONObject, deleted: Boolean, remote: JSONObject, payload: JSONObject) {
+        // Do not regress the cloud choice when a push conflict arrives ahead of the paged feed.
+        val previous=conflict(id)
+        if(previous!=null && previous.getJSONObject("remote").getLong("revision")>remote.getLong("revision")) return
+        val current=record(id)
+        writableDatabase.insertWithOnConflict("conflicts",null,ContentValues().apply {
+            put("id",id);put("local_content",current?.content?.takeIf {it!="{}"} ?: local.toString())
+            put("local_deleted",if(current?.deleted ?: deleted)1 else 0)
+            put("remote",remote.toString());put("remote_content",payload.toString())
+        },SQLiteDatabase.CONFLICT_REPLACE)
+        if(previous==null) markConflictRefreshed(id)
+    }
+    @Synchronized fun needsConflictRefresh(conflict: JSONObject): Boolean =
+        meta("conflict_snapshot_v2:${conflict.getString("id")}")!="1" &&
+            conflict.getJSONObject("remote").getLong("seq")<meta("cursor","0").toLong()
+    @Synchronized fun markConflictRefreshed(id: String) {setMeta("conflict_snapshot_v2:$id","1")}
+    private fun Cursor.conflict(): JSONObject {
+        // Also repair display of conflicts created before this update, using the current record.
+        val id=getString(0)
+        val current=record(id)
+        return JSONObject().put("id",id)
+            .put("local",JSONObject(current?.content?.takeIf {it!="{}"} ?: getString(1)))
+            .put("local_deleted",current?.deleted ?: (getInt(2)!=0))
+            .put("remote",JSONObject(getString(3))).put("remote_content",JSONObject(getString(4)))
+    }
+    @Synchronized fun conflict(id: String): JSONObject? = readableDatabase.rawQuery(
+        "SELECT id,local_content,local_deleted,remote,remote_content FROM conflicts WHERE id=?",arrayOf(id)
+    ).use {if(it.moveToFirst())it.conflict() else null}
+    @Synchronized fun conflicts(): List<JSONObject> = readableDatabase.rawQuery(
+        "SELECT id,local_content,local_deleted,remote,remote_content FROM conflicts",null
+    ).use {c->buildList {while(c.moveToNext())add(c.conflict())}}
+    @Synchronized fun clearConflict(id: String) {writableDatabase.delete("conflicts","id=?",arrayOf(id));clearMeta("conflict_snapshot_v2:$id")}
     @Synchronized fun setApply(id: String,intent: JSONObject) {setMeta("apply:$id",intent.toString())}
     @Synchronized fun applies(): List<JSONObject> = readableDatabase.rawQuery("SELECT value FROM meta WHERE key LIKE 'apply:%'",null).use {c->buildList {while(c.moveToNext())add(JSONObject(c.getString(0)))}}
     @Synchronized fun clearApply(id: String) {writableDatabase.delete("meta","key=?",arrayOf("apply:$id"))}
@@ -113,7 +158,7 @@ class SyncStore(context: Context, val workspace: Workspace = Workspace.PERSONAL)
             writableDatabase.delete("outbox","id=?",arrayOf(id));queue(id);writableDatabase.setTransactionSuccessful()
         }finally{writableDatabase.endTransaction()}
     }
-    @Synchronized fun clearConflictsForRepair() {writableDatabase.delete("conflicts",null,null)}
+    @Synchronized fun clearConflictsForRepair() {writableDatabase.delete("conflicts",null,null);writableDatabase.delete("meta","key LIKE 'conflict_snapshot_v2:%'",null)}
     @Synchronized fun exportSidecar(): JSONObject = JSONObject().put("records",org.json.JSONArray(records().map {r->JSONObject().put("local",r.local).put("id",r.id).put("revision",r.revision).put("base",r.base ?: JSONObject.NULL).put("content",r.content).put("deleted",r.deleted)})).put("conflicts",org.json.JSONArray(conflicts()))
     @Synchronized fun count(): Int = readableDatabase.rawQuery("SELECT count(*) FROM outbox",null).use {it.moveToFirst();it.getInt(0)}
     @Synchronized fun meta(key: String, default: String = ""): String = readableDatabase.rawQuery("SELECT value FROM meta WHERE key=?",arrayOf(key)).use {if(it.moveToFirst())it.getString(0) else default}

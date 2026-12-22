@@ -1,3 +1,9 @@
+## 1.14.1
+
+- Resolve long Android note, journal and task sync conflicts in a scrollable comparison with fixed Keep Phone, Keep Web, Save Both and Later actions.
+- Highlight phone-only and web-only lines, with a full comparison available and no character truncation.
+- Refresh pending conflicts as either saved version changes, recover outdated cloud snapshots left by earlier clients, and reject a resolution made against an obsolete comparison.
+
 ## 1.14.0
 
 - Add opt-in hosted reading and full editing for ordinary Personal notes, with per-note and per-chat approval.
