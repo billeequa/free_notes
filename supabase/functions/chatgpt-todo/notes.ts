@@ -170,9 +170,12 @@ export function createNotes({ operate, seal, open, saveNewNote, hosted }: Servic
       const access=await approval("mcp_approval",{...context,id:args.approvalId});
       if(access?.status!=="approved" || typeof access.title!=="string" || !access.title.startsWith(BOOK_PREFIX))
         return asReply({status:"approval_needed"});
+      // A previously committed/queued request keeps its original timestamp on retry.
+      const previous=await tool("get_personal_note_action",{actionId:args.requestId,approvalId:args.approvalId},accessHash,chat);
+      if(previous?.data.status==="applied" || previous?.data.status==="queued") return previous;
       const old=parseBook({kind:"note",title:args.currentTitle,body:args.currentBody} as Payload);
       const patch=bookPatch(name==="finish_personal_book"?{status:"finished"}:args.fields??{});
-      const title=args.title===undefined?args.currentTitle.slice(BOOK_PREFIX.length):typeof args.title==="string"?args.title.trim():"";
+      const title=name==="finish_personal_book" || args.title===undefined?args.currentTitle.slice(BOOK_PREFIX.length):typeof args.title==="string"?args.title.trim():"";
       if(!old || !patch || !title || title.startsWith(BOOK_PREFIX)) return null;
       return tool("edit_personal_note",{approvalId:args.approvalId,requestId:args.requestId,revision:args.revision,
         title:BOOK_PREFIX+title,body:encodeBook(changedBook(old,{...old,...patch}))},accessHash,chat);

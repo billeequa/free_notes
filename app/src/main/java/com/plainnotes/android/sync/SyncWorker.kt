@@ -56,7 +56,11 @@ class SyncWorker(context: Context, params: WorkerParameters): CoroutineWorker(co
                     vault.getString("key_id")!=store.meta("key_id") || state.getLong("high_water")<store.meta("floor","0").toLong())throw SyncApi.CloudChanged()
                 SyncConnection.saveActive(c,connection.service)
                 require(repo.rootFolderUri().first()?.toString()==store.meta("root_uri")){"Notes folder differs; relink before syncing"}
-                repo.recoverSyncApplies(store);store.discardMetadataOnlyPending();val reconciled=repo.reconcileForSync(store)
+                val recovered=store.applies().isNotEmpty()
+                repo.recoverSyncApplies(store)
+                if(recovered) applied=true
+                store.discardMetadataOnlyPending()
+                val reconciled=repo.reconcileForSync(store)
                 val deadline=System.currentTimeMillis()+30000;var count=0;var bytes=0
                 fun decrypt(r:JSONObject):JSONObject = SyncCrypto.openRecord(key!!,r,workspace.recordDeployment(store.meta("deployment")),
                     store.meta("owner"),store.meta("key_id"))
@@ -114,6 +118,28 @@ class SyncWorker(context: Context, params: WorkerParameters): CoroutineWorker(co
                     cursor=remote.getLong("seq");store.setMeta("cursor",cursor.toString());store.setMeta("floor",maxOf(cursor,store.meta("floor","0").toLong()).toString())
                 }
                 if(cursor<page.getLong("high_water")){SyncRuntime.status(c,"Syncing — more cloud changes queued",workspace);SyncRuntime.schedule(c,continuation=true);return@withLock Result.success()}
+                // Earlier clients could create conflicts from note ordering metadata that
+                // the phone's file format cannot store. Only repair a book if its entire
+                // saved local payload is identical to the accepted base after normalization,
+                // no encrypted operation is in flight, and the cloud still has a valid book.
+                for(conflict in store.conflicts()) {
+                    val id=conflict.getString("id")
+                    val record=store.record(id) ?: continue
+                    if(record.base==null || record.content!=record.base || record.deleted || record.baseDeleted) continue
+                    val op=store.operation(id)
+                    if(op?.envelope!=null || (op!=null && store.meta("hosted-save:${op.op}").isNotEmpty())) continue
+                    val base=JSONObject(record.base)
+                    val remote=conflict.getJSONObject("remote")
+                    val payload=conflict.getJSONObject("remote_content")
+                    if(remote.getBoolean("deleted") || remote.getLong("revision")<=record.revision ||
+                        !base.optString("title").startsWith(com.plainnotes.android.data.BOOK_PREFIX) ||
+                        !payload.optString("title").startsWith(com.plainnotes.android.data.BOOK_PREFIX) ||
+                        com.plainnotes.android.data.ReadingRecord.decode(payload.optString("body"))==null ||
+                        remote.getLong("seq")>cursor) continue
+                    val target=repo.applySyncRecord(payload,false,record.content,record.local,store) ?: continue
+                    store.accept(id,target,remote,payload,resolvedConflict=true)
+                    applied=true
+                }
                 val operations = store.pending()
                 val hosting = if (operations.isNotEmpty() && workspace == Workspace.PERSONAL) HostedNoteSync.capabilities(api) else null
                 val hostedNotes = if (operations.isEmpty()) emptySet() else HostedNoteSync.hostedIds(api, hosting)
