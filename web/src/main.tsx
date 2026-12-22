@@ -16,6 +16,8 @@ import "./style.css";
 import { WorkspaceGlyph } from "./WorkspaceGlyph";
 import { resolveWorkspace, workspaceDestination } from "./workspace";
 import { completedTaskFolders } from "./todoArchive";
+import { BookEditor, ReadingList, ReadingSummary, defaultReadingPrefs, type ReadingPrefs } from "./Reading";
+import { BOOK_PREFIX, MOVIE_PREFIX, blankBook, encodeBook, isBook, isMovie, titleOf, parseBook } from "./reading";
 import { ChatGptConsent, ChatGptSettings } from "./ChatGptAccess";
 import { ChatGptNoteAccess } from "./ChatGptNotes";
 import { chatGptAuthorization, chatGptAvailable } from "./chatgptTodo";
@@ -149,6 +151,13 @@ function App() {
     [version, update] = useState(0),
     [selected, setSelected] = useState<string | null>(null);
   const [documentListCollapsed, setDocumentListCollapsed] = useState(false);
+  const [todoView, setTodoView] = useState<"tasks"|"books"|"movies">("tasks");
+  const [readingPrefs, setReadingPrefs] = useState<ReadingPrefs>(()=>{try{return {...defaultReadingPrefs,...JSON.parse(localStorage.getItem("jnotes-reading-prefs")||"{}")}}catch{return defaultReadingPrefs}});
+  useEffect(()=>{try{localStorage.setItem("jnotes-reading-prefs",JSON.stringify(readingPrefs))}catch{}},[readingPrefs]);
+  async function switchTodoView(next: typeof todoView) {
+    if (dirtyRef.current && !(await save())) return;
+    setTodoView(next); selectEntry(null); setDraft(null); setBase(undefined); setHistory(null); setCompletion(null);
+  }
   const [navWidth, setNavWidth] = useState(() => readWidthPreference("jnotes-nav-width", defaultNavWidth, 146, 360));
   const [noteListPercent, setNoteListPercent] = useState(() => readWidthPreference("jnotes-note-list-percent", defaultNoteListPercent, 15, 55));
   const asideRef = useRef<HTMLElement>(null);
@@ -397,6 +406,11 @@ function App() {
     setSaveState("Saving…");
     const serial = revision.current;
     const p = draftRef.current;
+    if ((isBook(p) || isMovie(p)) && !titleOf(p).trim()) {
+      setSaveState("Enter a title");
+      inFlight.current = false;
+      return false;
+    }
     try {
       const entry = await cloud.save(
         p,
@@ -513,7 +527,9 @@ function App() {
   }
   async function create(kind: "note" | "journal" | "task") {
     if (dirty && !(await save())) return;
-    const p = newPayload(kind);
+    const p = newPayload(kind === "note" || tab !== "task" ? kind : todoView === "books" ? "note" : "task");
+    if(tab==="task" && todoView==="books"){p.title=BOOK_PREFIX+"Untitled book"; p.body=encodeBook(blankBook());}
+    if(tab==="task" && todoView==="movies"){p.title=MOVIE_PREFIX+"Untitled movie";}
     if (kind === "journal") {
       let i = 1;
       const titles = new Set(
@@ -649,11 +665,13 @@ function App() {
     }
   }, [version]);
   const all = cloud ? [...cloud.entries.values()] : [];
+  const bookRecords = all.filter(e=>!e.remote.deleted && isBook(e.payload));
+  const movieRecords = all.filter(e=>!e.remote.deleted && isMovie(e.payload));
   const entries = all.filter(
     (e) =>
       tab === "trash"
         ? e.remote.deleted
-        : !e.remote.deleted && e.payload.kind === tab,
+        : !e.remote.deleted && e.payload.kind === tab && !isBook(e.payload) && (tab !== "task" || (todoView === "movies" ? isMovie(e.payload) : readingPrefs.inlineMovies || !isMovie(e.payload))),
   );
   const tasks = entries
     .filter((e) => !e.payload.completed_at)
@@ -1015,7 +1033,7 @@ function App() {
               >
                 ＋{" "}
                 {tab === "task"
-                  ? "New task"
+                  ? (todoView==="books"?"New book":todoView==="movies"?"New movie":"New task")
                   : tab === "journal"
                     ? "New entry"
                     : "New note"}
@@ -1105,6 +1123,8 @@ function App() {
             {!workOnly && <><h2>Work mode</h2>
             <label className="work-option"><input type="checkbox" checked={workEnabled} onChange={(e) => enableWork(e.target.checked)} />Show the Work / Personal mode switch</label></>}
             <p>Work has separate notes, tasks, trash and history. Bookmark <a href="/work">j4notes.pages.dev/work</a> for work-only access. Switching modes requires a fresh sign-in.</p>
+            <h2>Reading & movies</h2>
+            {([["books","Reading summary"],["movies","Movie summary"],["inlineBooks","Show books in Tasks"],["inlineMovies","Show movies in Tasks"]] as const).map(([key,label])=><label className="work-option" key={key}><input type="checkbox" checked={readingPrefs[key]} onChange={e=>setReadingPrefs(p=>({...p,[key]:e.target.checked}))}/>{label}</label>)}
             <h2>Web Sync</h2>
             <p>
               All records are encrypted on your device. Your phone keeps its own
@@ -1183,7 +1203,10 @@ function App() {
               <section id="document-list" className="record-list" ref={listRef} aria-label={tab === "task" ? "Tasks" : "Documents"}>
                 {tab === "task" ? (
                   <>
-                    {completed.length > 0 && (
+                    <div className="todo-subtabs" role="group" aria-label="To-do views">{(["tasks","books","movies"] as const).map(v=><button key={v} aria-pressed={todoView===v} onClick={()=>void switchTodoView(v)}>{v[0].toUpperCase()+v.slice(1)}</button>)}</div>
+                    {todoView==="books" ? <ReadingList records={bookRecords} onOpen={e=>void openEntry(e)}/> : <>
+                    <div className="todo-overview">
+                    {(completed.length > 0 || (todoView==="tasks" && readingPrefs.books)) && (
                       <details className="archive">
                         <summary><span>✅ Completed</span><small>{completed.length}</small></summary>
                         <div className="archive-folders">
@@ -1196,6 +1219,9 @@ function App() {
                         </div>
                       </details>
                     )}
+                    {todoView==="tasks" && readingPrefs.books && <ReadingSummary records={bookRecords} onOpen={()=>void switchTodoView("books")}/>}
+                    {todoView==="tasks" && readingPrefs.movies && <button className="reading-summary" onClick={()=>void switchTodoView("movies")}><strong>🎬 Movies</strong><small>{movieRecords.filter(e=>!e.payload.completed_at).length} unwatched</small></button>}
+                    </div>
                     {tasks.length === 0 && (
                       <div className="empty">
                         <h2>A clear page.</h2>
@@ -1203,6 +1229,8 @@ function App() {
                       </div>
                     )}
                     <div className="task-grid">{tasks.map(taskCard)}</div>
+                    {todoView==="tasks" && readingPrefs.inlineBooks && <ReadingList records={bookRecords.filter(e=>parseBook(e.payload)?.status!=="finished")} onOpen={e=>void openEntry(e)} inline/>}
+                    </>}
 
                   </>
                 ) : (
@@ -1290,7 +1318,7 @@ function App() {
                   {isDocumentTab ? (
                     <div className="document-editor-heading">
                       <input className="title-input" aria-label="Title" placeholder="Untitled"
-                        value={draft.title} onChange={(e) => edit({ ...draft, title: e.target.value })} />
+                        value={titleOf(draft)} onChange={(e) => edit({ ...draft, title: (isBook(draft)?BOOK_PREFIX:isMovie(draft)?MOVIE_PREFIX:"") + e.target.value })} />
                       <div className="editor-toolbar">
                         <span role="status" className={dirty ? "pending" : ""}>{saveState}</span>
                         <button aria-label="Close editor" onClick={() => void closeEditor()}>×</button>
@@ -1308,14 +1336,14 @@ function App() {
                       </div>
                       <input className="title-input" aria-label="Title"
                         placeholder={draft.kind === "task" ? "Task title" : "Untitled"}
-                        value={draft.title} onChange={(e) => edit({ ...draft, title: e.target.value })} />
+                        value={titleOf(draft)} onChange={(e) => edit({ ...draft, title: (isBook(draft)?BOOK_PREFIX:isMovie(draft)?MOVIE_PREFIX:"") + e.target.value })} />
                     </>
                   )}
                   <div className="editor-date">
                     {new Date(draft.created_at).toLocaleString()}
                     {draft.subtype === "double_x_day" ? " · Double X Day" : ""}
                   </div>
-                  {draft.kind === "task" ? (
+                  {isBook(draft) ? <BookEditor payload={draft} onEdit={edit}/> : draft.kind === "task" ? (
                     <>
                       <textarea
                         aria-label="Task description"
@@ -1326,6 +1354,7 @@ function App() {
                         }
                       />
                       <div className="flags">
+                        <label><input type="checkbox" checked={isMovie(draft)} onChange={e=>edit({...draft,title:(e.target.checked?MOVIE_PREFIX:"")+titleOf(draft)})}/> 🎬 Movie</label>
                         {Object.entries(symbols).map(([f, icon]) => (
                           <label key={f}>
                             <input
@@ -1447,7 +1476,7 @@ function App() {
             </div>
           </>
         )}
-        {tab === "task" && <button className="primary floating-task" aria-label="Add task" title="New task"
+        {tab === "task" && <button className="primary floating-task" aria-label={"Add "+(todoView==="books"?"book":todoView==="movies"?"movie":"task")} title="New item"
           disabled={busy} onClick={() => void create("task")}>＋</button>}
       </main>
     </div>
@@ -1491,3 +1520,4 @@ function roman(n: number): string {
   return s;
 }
 createRoot(document.getElementById("root")!).render(<App />);
+

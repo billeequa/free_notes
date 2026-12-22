@@ -177,22 +177,22 @@ class NotesRepository(private val context: Context, val workspace: Workspace = W
         if (syncEnabled()) com.plainnotes.android.sync.SyncRuntime.captureNote(context, note, previousUri, workspace, fromNewNote)
     }
 
-    suspend fun createBlankNote(): EditableNote = withContext(Dispatchers.IO) {
+    suspend fun createBlankNote(title: String = "", body: String = ""): EditableNote = withContext(Dispatchers.IO) {
         storageMutex.withLock {
             val root = requireRootDirectory()
             indexFor(root.uri)
             val now = now().withNano(0)
             val fileName = uniqueFileName(
                 directory = root,
-                preferredName = "${fileStampFormatter.format(now)}-${slugify("")}.txt",
+                preferredName = "${fileStampFormatter.format(now)}-${slugify(title)}.txt",
             )
             val file = root.createFile(TEXT_MIME_TYPE, fileName)
                 ?: throw IOException("Unable to create note file.")
             val content = NoteTextContent(
-                title = "",
+                title = title,
                 createdAt = now,
                 modifiedAt = now,
-                body = "",
+                body = body,
             )
             writeText(file.uri, NoteFileParser.serialize(content))
             editableFromContent(file.uri, file.name ?: fileName, content, false).also { recordNote(it, fromNewNote = true) }
@@ -900,3 +900,4 @@ class NotesRepository(private val context: Context, val workspace: Workspace = W
         val previousFileToDelete: DocumentFile? = null,
     )
 }
+

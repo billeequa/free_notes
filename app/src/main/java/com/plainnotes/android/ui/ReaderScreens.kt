@@ -43,7 +43,7 @@ import androidx.compose.ui.platform.LocalDensity
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ReaderLibraryScreen(onSettings: () -> Unit, active: Boolean = true, scrollToTopRequest: Int = 0) {
+fun ReaderLibraryScreen(onSettings: () -> Unit, active: Boolean = true, scrollToTopRequest: Int = 0, readingSummary: @Composable () -> Unit = {}) {
     val context = LocalContext.current
     val model: ReaderLibraryViewModel = viewModel()
     val state by model.state.collectAsStateWithLifecycle()
@@ -78,6 +78,7 @@ fun ReaderLibraryScreen(onSettings: () -> Unit, active: Boolean = true, scrollTo
     }
     LaunchedEffect(active) { if (active) model.load() }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(16.dp)) {
+        readingSummary()
         if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error)
         when {
             loading -> { ReaderLibraryHeader(loading) { model.load(force = true) }; CircularProgressIndicator() }
@@ -241,3 +242,4 @@ fun BooksFoldersSettings() {
     }
     if (message != null) Text(message!!, style = MaterialTheme.typography.bodyMedium)
 }
+

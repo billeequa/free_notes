@@ -209,9 +209,9 @@ class PlainNotesViewModel(application: Application, val workspace: Workspace = W
         }
     }
 
-    suspend fun createNote(): EditableNote? {
+    suspend fun createNote(title: String = "", body: String = ""): EditableNote? {
         return try {
-            val created = repository.createBlankNote()
+            val created = repository.createBlankNote(title, body)
             created
         } catch (error: CancellationException) {
             throw error
@@ -530,3 +530,4 @@ class PlainNotesViewModel(application: Application, val workspace: Workspace = W
         }
     }
 }
+
