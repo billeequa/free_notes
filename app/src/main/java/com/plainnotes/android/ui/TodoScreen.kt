@@ -59,6 +59,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.unit.dp
 import com.plainnotes.android.data.WorkspaceSettings
 import com.plainnotes.android.data.TodoItem
+import com.plainnotes.android.data.MOVIE_PREFIX
 import com.plainnotes.android.data.TodoFlag
 import com.plainnotes.android.data.flagMask
 import com.plainnotes.android.data.flagSymbols
@@ -84,9 +85,12 @@ fun TodoScreen(
     workspaceSettings: WorkspaceSettings,
     onSwitchWorkspace: () -> Unit,
     jumpToOpenRequest: Int = 0,
+    movieMode: Boolean = false,
+    includeMovies: Boolean = false,
+    inlineBooks: List<com.plainnotes.android.data.ReadingEntry> = emptyList(),
 ) {
     val scope = rememberCoroutineScope()
-    val allItems = remember(state.todos) { state.todos.sortedBy { it.addedAt.toInstant() } }
+    val allItems = remember(state.todos, movieMode, includeMovies) { state.todos.filter { if(movieMode) it.title.startsWith(MOVIE_PREFIX) else includeMovies || !it.title.startsWith(MOVIE_PREFIX) }.sortedBy { it.addedAt.toInstant() } }
     var filter by rememberSaveable { mutableStateOf("Normal") }
     val completed = remember(allItems) {
         allItems.filter { it.completedAt != null }.sortedBy { it.completedAt!!.toInstant() }
@@ -466,6 +470,9 @@ fun TodoScreen(
                         }
                     }
                 }
+                if (inlineBooks.isNotEmpty()) item(key = "inline-books") {
+                    InlineReadingCards(inlineBooks, viewModel)
+                }
                 if (filter == "All" || filter == "Normal") {
                     if (open.isEmpty() && rows.isNotEmpty()) item(key = "open-empty") {
                         Text("No open tasks. Scroll up for completed tasks.", Modifier.padding(16.dp))
@@ -488,7 +495,7 @@ fun TodoScreen(
     }
     if (creating || editingId != null) {
         val original = allItems.find { it.id == editingId }
-        TodoEditDialog(original, onDismiss = { creating = false; editingId = null }) { title, description, flags, repeat ->
+        TodoEditDialog(original, movieMode = movieMode, onDismiss = { creating = false; editingId = null }) { title, description, flags, repeat ->
             val item = TodoItem(id = newTaskId, title = title, description = description, flags = flags, repeatOnComplete = repeat)
             val saved = viewModel.changeTodos { todos ->
                 if (original == null) {
@@ -525,10 +532,12 @@ fun TodoScreen(
 @Composable
 private fun TodoEditDialog(
     original: TodoItem?,
+    movieMode: Boolean = false,
     onDismiss: () -> Unit,
     onSave: suspend (String, String, Set<TodoFlag>, Boolean) -> Boolean,
 ) {
-    var title by rememberSaveable(original?.id) { mutableStateOf(original?.title.orEmpty()) }
+    var title by rememberSaveable(original?.id) { mutableStateOf(original?.title.orEmpty().removePrefix(MOVIE_PREFIX)) }
+    var movie by rememberSaveable(original?.id) { mutableStateOf(original?.title?.startsWith(MOVIE_PREFIX) ?: movieMode) }
     var description by rememberSaveable(original?.id) { mutableStateOf(original?.description.orEmpty()) }
     var flagMask by rememberSaveable(original?.id) { mutableStateOf(original?.flags?.flagMask() ?: 0) }
     var repeat by rememberSaveable(original?.id) { mutableStateOf(original?.repeatOnComplete ?: false) }
@@ -540,7 +549,7 @@ private fun TodoEditDialog(
     val titleFocus = remember { FocusRequester() }
     fun requestDismiss() {
         if (saving) return
-        if (title != original?.title.orEmpty() || description != original?.description.orEmpty() ||
+        if ((if(movie) MOVIE_PREFIX+title else title) != original?.title.orEmpty() || description != original?.description.orEmpty() ||
             flagMask != (original?.flags?.flagMask() ?: 0) || repeat != (original?.repeatOnComplete ?: false)) discardConfirmation = true
         else onDismiss()
     }
@@ -549,13 +558,13 @@ private fun TodoEditDialog(
         saving = true
         scope.launch {
             try {
-                error = !onSave(title.trim(), description, TodoFlag.entries.filter { flagMask and it.bit != 0 }.toSet(), repeat)
+                error = !onSave((if(movie) MOVIE_PREFIX else "")+title.trim(), description, TodoFlag.entries.filter { flagMask and it.bit != 0 }.toSet(), repeat)
             } finally { saving = false }
         }
     }
     AlertDialog(
         onDismissRequest = ::requestDismiss,
-        title = { Text(if (original == null) "Add to-do" else "Edit to-do") },
+        title = { Text(if (original == null) { if(movieMode) "Add movie" else "Add to-do" } else { if(movie) "Edit movie" else "Edit to-do" }) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 LaunchedEffect(Unit) {
@@ -584,6 +593,11 @@ private fun TodoEditDialog(
                 }
                 if (error) Text("Could not save. Your text is still here; try again.", color = MaterialTheme.colorScheme.error)
                 Column {
+                    Row(Modifier.fillMaxWidth().toggleable(movie, enabled = !saving, role = Role.Checkbox) { movie = it },
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(movie, onCheckedChange = null, enabled = !saving)
+                        Text("🎬 Movie", Modifier.padding(start = 12.dp))
+                    }
                     TodoFlag.entries.forEach { flag ->
                         Row(
                             Modifier.fillMaxWidth().toggleable(value = flagMask and flag.bit != 0, enabled = !saving, role = Role.Checkbox) {
@@ -650,3 +664,4 @@ private fun Modifier.todoGestures(
             )
         }
 }
+

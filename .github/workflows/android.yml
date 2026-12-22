@@ -1,14 +1,38 @@
 name: Android build and tests
 on:
   pull_request:
+  workflow_dispatch:
   push:
     branches: [main, codex/editor-fixes-and-todos, codex/version-1.3]
 permissions:
   contents: read
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      android: ${{ steps.paths.outputs.android }}
+      web: ${{ steps.paths.outputs.web }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Identify affected components
+        id: paths
+        env:
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CI_HEAD_SHA: ${{ github.sha }}
+        run: |
+          python3 tools/test_ci_scope.py
+          python3 tools/ci_scope.py
+
   build:
+    needs: scope
+    if: always() && (needs.scope.result != 'success' || needs.scope.outputs.android == 'true')
     runs-on: ubuntu-latest
     steps:
+      - name: Require successful scope classification
+        if: needs.scope.result != 'success'
+        run: exit 1
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
@@ -43,7 +67,8 @@ jobs:
 
 
   release-startup:
-    needs: build
+    needs: [scope, build]
+    if: needs.scope.outputs.android == 'true' && needs.build.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -89,3 +114,4 @@ jobs:
         with:
           name: release-startup-results
           path: smoke-results
+

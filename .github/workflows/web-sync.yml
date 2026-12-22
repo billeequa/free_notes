@@ -1,12 +1,33 @@
 name: Web sync security and build
 on:
   pull_request:
+  workflow_dispatch:
   push:
     branches: [main, feat/encrypted-web-sync-v1]
 permissions:
   contents: read
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      android: ${{ steps.paths.outputs.android }}
+      web: ${{ steps.paths.outputs.web }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Identify affected components
+        id: paths
+        env:
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CI_HEAD_SHA: ${{ github.sha }}
+        run: |
+          python3 tools/test_ci_scope.py
+          python3 tools/ci_scope.py
+
   web-sync:
+    needs: scope
+    if: always() && (needs.scope.result != 'success' || needs.scope.outputs.web == 'true')
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -16,6 +37,9 @@ jobs:
         ports: [5432:5432]
         options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
+      - name: Require successful scope classification
+        if: needs.scope.result != 'success'
+        run: exit 1
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -53,3 +77,4 @@ jobs:
         with:
           name: jnotes-web
           path: web/dist
+

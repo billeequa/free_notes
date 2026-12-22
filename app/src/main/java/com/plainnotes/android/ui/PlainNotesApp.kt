@@ -106,6 +106,8 @@ import com.plainnotes.android.model.NoteDocument
 import com.plainnotes.android.model.NoteType
 import com.plainnotes.android.model.NoteCategory
 import com.plainnotes.android.data.TodoItem
+import com.plainnotes.android.data.BOOK_PREFIX
+import com.plainnotes.android.data.ReadingOptions
 import java.time.ZoneId
 import java.time.LocalDate
 import com.plainnotes.android.ui.components.NoteBodyEditor
@@ -165,6 +167,9 @@ private fun PlainNotesAppContent(
     onWorkModeEnabled: (Boolean) -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val (readingOptions, updateReadingOptions) = rememberReadingOptions()
+    val readingRecords = readingEntries(uiState,viewModel)
+    var readerReadingOpen by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val screenStateHolder = rememberSaveableStateHolder()
@@ -339,7 +344,7 @@ private fun PlainNotesAppContent(
                     onSortSelected = viewModel::setNoteSortMode,
                 )
     
-                else if (page == todosPage) TodoScreen(
+                else if (page == todosPage) ReadingTodoScreen(
                     state = uiState,
                     viewModel = viewModel,
                     snackbar = snackbarHostState,
@@ -347,9 +352,11 @@ private fun PlainNotesAppContent(
                     onSwitchWorkspace = onSwitchWorkspace,
                     jumpToOpenRequest = jumpToOpenRequest,
                     onNotes = { scope.launch { pagerState.animateScrollToPage(notesPage) } },
+                    options = readingOptions, entries = readingRecords,
                 )
                 else ReaderLibraryScreen(onSettings = { currentScreenName = AppScreen.Settings.name },
-                    active = pagerState.currentPage == page, scrollToTopRequest = booksTopRequest)
+                    active = pagerState.currentPage == page, scrollToTopRequest = booksTopRequest,
+                    readingSummary = { if(readingOptions.reader) ReadingSummary(readingRecords){readerReadingOpen=true} })
                 }
     
                 }
@@ -370,6 +377,7 @@ private fun PlainNotesAppContent(
                     onFontScaleSelected = viewModel::setFontScale,
                     onDoubleXEnabled = viewModel::setDoubleXEnabled,
                     onShowReader = viewModel::setShowReader,
+                    readingOptions = readingOptions, onReadingOptions = updateReadingOptions,
                     snackbarHostState = snackbarHostState,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -386,6 +394,7 @@ private fun PlainNotesAppContent(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
+            if(readerReadingOpen)ReadingListDialog(readingRecords,viewModel){readerReadingOpen=false}
         }
     }
 }
@@ -451,7 +460,7 @@ private fun NotesHomeScreen(
                 .padding(innerPadding),
         ) {
             NotesScreen(
-            notes = if (isJournal) uiState.journals else uiState.notes,
+            notes = if (isJournal) uiState.journals else uiState.notes.filterNot { it.title.startsWith(BOOK_PREFIX) },
             isJournal = isJournal,
             allowMoveCategory = workspaceSettings.active == Workspace.PERSONAL,
             scrollToTopRequest = scrollToTopRequest,
@@ -761,6 +770,8 @@ private fun SettingsScreen(
     onFontScaleSelected: (Float) -> Unit,
     onDoubleXEnabled: (Boolean) -> Unit,
     onShowReader: (Boolean) -> Unit,
+    readingOptions: ReadingOptions,
+    onReadingOptions: (ReadingOptions)->Unit,
     snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier,
 ) {
@@ -784,6 +795,7 @@ private fun SettingsScreen(
                     previewBaseSize = MaterialTheme.typography.bodyMedium.fontSize / fontScale,
                     onSelected = onFontScaleSelected)
             }
+            SettingsSection("Reading & movies") { ReadingSettings(readingOptions,onReadingOptions) }
             SettingsSection("Updates") { UpdateSettings() }
             SettingsSection("Sync & website") {
                 WebSyncSettings(workspaceSettings.active)
@@ -1428,3 +1440,4 @@ private fun PatchNotesPopup() {
         confirmButton = { TextButton(onClick = { dismiss() }) { Text("Got it") } },
     )
 }
+
