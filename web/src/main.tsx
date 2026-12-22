@@ -1039,8 +1039,6 @@ function App() {
             >
               ↻ Sync
             </button>
-
-            </div>}
           </div>
         </header>
         {message && (
