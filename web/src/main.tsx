@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Cloud, type Entry } from "./client";
 import { parseEmailReturn } from "./authReturn";
@@ -90,6 +90,12 @@ function App() {
   const [tab, setTab] = useState("task"),
     [version, update] = useState(0),
     [selected, setSelected] = useState<string | null>(null);
+  const [documentListCollapsed, setDocumentListCollapsed] = useState(false);
+  const [documentMenuOpen, setDocumentMenuOpen] = useState(false);
+  const documentMenuRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLElement>(null);
+  const centeredTask = useRef<string | null>(null);
+  const isDocumentTab = tab === "note" || tab === "journal";
   const [draft, setDraft] = useState<Payload | null>(null),
     [base, setBase] = useState<Entry | undefined>(),
     [dirty, setDirty] = useState(false),
@@ -343,9 +349,57 @@ function App() {
     const timer = setTimeout(() => void save(), 800);
     return () => clearTimeout(timer);
   }, [draft, dirty, ready, version]);
+  useEffect(() => {
+    if (!ready || !draft) return;
+    const shortcut = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        if (!busy && !inFlight.current && dirtyRef.current && !cloud?.conflicts.has(draft.id)) void save();
+      }
+    };
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, [ready, draft, busy, cloud, version]);
+  useEffect(() => {
+    setDocumentMenuOpen(false);
+  }, [selected, tab]);
+  useEffect(() => {
+    if (!documentMenuOpen) return;
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !documentMenuRef.current?.contains(event.target)) setDocumentMenuOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setDocumentMenuOpen(false);
+        documentMenuRef.current?.querySelector("button")?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [documentMenuOpen]);
+  // Recenter once after the two-column task grid becomes a single list.
+  // Do not recenter on autosave or subsequent refreshes while reading.
+  useLayoutEffect(() => {
+    if (!ready || tab !== "task" || !selected) {
+      centeredTask.current = null;
+      return;
+    }
+    const list = listRef.current;
+    const item = list?.querySelector<HTMLElement>(`[data-task-id="${CSS.escape(selected)}"]`);
+    if (!list || !item || centeredTask.current === selected) return;
+    const bounds = list.getBoundingClientRect();
+    const card = item.getBoundingClientRect();
+    list.scrollTop += card.top - bounds.top + (card.height - list.clientHeight) / 2;
+    centeredTask.current = selected;
+  }, [ready, tab, selected, version]);
   async function navigate(next: string) {
     if (dirty && !(await save())) return;
     setTab(next);
+    setDocumentListCollapsed(false);
     setSelected(null);
     setDraft(null);
     setBase(undefined);
@@ -439,6 +493,28 @@ function App() {
       setMessage((e as Error).message);
     }
   }
+  async function closeEditor() {
+    if (dirtyRef.current && !(await save())) return;
+    setSelected(null);
+    setDraft(null);
+    setBase(undefined);
+    setHistory(null);
+    setDocumentListCollapsed(false);
+    setDocumentMenuOpen(false);
+  }
+  async function trashSelected() {
+    if (!cloud || !draftRef.current || busy || inFlight.current) return;
+    const id = draftRef.current.id;
+    if (dirtyRef.current && !(await save())) return;
+    const current = cloud.entries.get(id);
+    if (!current || !(await mutate(current, current.payload, true))) return;
+    setSelected(null);
+    setDraft(null);
+    setBase(undefined);
+    setHistory(null);
+    setDocumentListCollapsed(false);
+    setDocumentMenuOpen(false);
+  }
   async function logout(global = false) {
     if (dirty && !(await save())) return;
     if (cloud) {
@@ -480,6 +556,8 @@ function App() {
   const showWorkspaceSwitch = !workOnly && (workEnabled || workMode);
   function taskCard(e: Entry) {
     const p = e.payload;
+    // A repeating successor is created at the previous completion time.
+    const timestamp = p.completed_at || p.created_at;
     const showsRepeat = p.repeat_on_complete || (!!p.completed_at && cloud!.entries.has(nextRepeatId(p.id)));
     const mask = p.flags.reduce(
       (n, f) => n | ({ urgent: 1, important: 2, long_term: 4 }[f] || 0),
@@ -488,7 +566,8 @@ function App() {
     return (
       <article
         key={p.id}
-        className={`task flag-${mask} ${p.completed_at ? "completed" : ""}`}
+        data-task-id={p.id}
+        className={`task flag-${mask} ${p.completed_at ? "completed" : ""} ${selected === p.id ? "selected-task" : ""}`}
       >
         <div className="task-main">
           <button
@@ -503,7 +582,7 @@ function App() {
           >
             {p.completed_at || completion === p.id ? "✓" : ""}
           </button>
-          <button className="task-title" onClick={() => void openEntry(e)}>
+          <button className="task-title" aria-pressed={selected === p.id} onClick={() => void openEntry(e)}>
             <strong>
               {p.flags.map((f) => symbols[f]).join(" ") ||
                 (p.flagged ? "⚑" : "")}{" "}
@@ -519,34 +598,10 @@ function App() {
             </strong>
             {p.description && <span>{p.description}</span>}
           </button>
-          <details>
-            <summary aria-label="Task actions">•••</summary>
-            <div className="menu">
-              {Object.entries(symbols).map(([f, icon]) => (
-                <button
-                  key={f}
-                  onClick={() =>
-                    void mutate(e, {
-                      ...p,
-                      flagged: false,
-                      flags: p.flags.includes(f)
-                        ? p.flags.filter((v) => v !== f)
-                        : [...p.flags, f],
-                    })
-                  }
-                >
-                  {icon} {p.flags.includes(f) ? "Unmark" : "Mark"}{" "}
-                  {f.replace("_", " ")}
-                </button>
-              ))}
-              {!p.completed_at && <button onClick={() => void mutate(e, {...p, repeat_on_complete: !p.repeat_on_complete})}>
-                ↻ {p.repeat_on_complete ? "Stop repeating" : "Repeat after completion"}
-              </button>}
-              <button onClick={() => void mutate(e, p, true)}>
-                Move to Trash
-              </button>
-            </div>
-          </details>
+          <time className="task-date" dateTime={timestamp}
+            title={`${p.completed_at ? "Completed" : p.repeat_on_complete ? "Created / last repeated" : "Created"}: ${new Date(timestamp).toLocaleString()}`}>
+            {new Date(timestamp).toLocaleDateString(undefined, { month: "short", day: "numeric", ...(new Date(timestamp).getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) })}
+          </time>
         </div>
         {completion === p.id && (
           <div className="confirmation">
@@ -773,8 +828,8 @@ function App() {
           {[
             ["task", "To-Do", "✓"],
             ["note", "Notes", "≡"],
-            ["journal", "Journal", "◷"],
-            ["trash", "Trash", "⌫"],
+            ["journal", "Journal", "calendar"],
+            ["trash", "Trash", "trash"],
             ["settings", "Settings", "⚙"],
           ].filter(([id]) => !workMode || id !== "journal").map(([id, label, icon]) => (
             <button
@@ -782,7 +837,7 @@ function App() {
               className={tab === id ? "active" : ""}
               onClick={() => void navigate(id)}
             >
-              <span>{icon}</span>
+              <span aria-hidden="true">{icon === "calendar" || icon === "trash" ? <NavIcon name={icon} /> : icon}</span>
               {label}
               <small>
                 {id === "settings"
@@ -810,9 +865,15 @@ function App() {
         <WorkspaceGlyph letter={workMode ? "P" : "W"} />
       </button>}
       <main className="main">
-        <header>
-          <div>
-            <p className="eyebrow">{workMode ? "WORK" : "A LITTLE ROOM TO THINK"}</p>
+        <header className="page-ribbon">
+          <div className="page-heading">
+            {isDocumentTab && selected && <button className="list-toggle"
+              aria-label={documentListCollapsed ? "Show document list" : "Hide document list"}
+              aria-controls="document-list" aria-expanded={!documentListCollapsed}
+              title={documentListCollapsed ? "Show document list" : "Hide document list"}
+              onClick={() => setDocumentListCollapsed(v => !v)}>
+              <NavIcon name="panel" />
+            </button>}
             <h1>
               {
                 (
@@ -841,6 +902,10 @@ function App() {
                     : "New note"}
               </button>
             )}
+            {isDocumentTab && <button className={dirty ? "primary" : ""}
+              aria-label="Save document" title="Save (Ctrl+S / Cmd+S)"
+              disabled={!draft || !dirty || busy || saveState === "Saving…" || !!(draft && cloud?.conflicts.has(draft.id))}
+              onClick={() => void save()}>{saveState === "Saving…" ? "Saving…" : "Save"}</button>}
             <button
               aria-label="Sync now"
               onClick={() =>
@@ -855,6 +920,15 @@ function App() {
             >
               ↻ Sync
             </button>
+            {isDocumentTab && <div className="document-menu" ref={documentMenuRef}>
+              <button className="overflow-toggle" aria-label="Document actions" aria-expanded={documentMenuOpen}
+                aria-controls="document-actions" disabled={!selected || !draft || busy}
+                onClick={() => setDocumentMenuOpen(v => !v)}>•••</button>
+              {documentMenuOpen && <div id="document-actions" className="menu">
+                <button disabled={!base} onClick={() => { setDocumentMenuOpen(false); void showHistory(); }}>Version history</button>
+                <button disabled={!base || saveState === "Saving…"} onClick={() => { setDocumentMenuOpen(false); void trashSelected(); }}>Move to Trash</button>
+              </div>}
+            </div>}
           </div>
         </header>
         {message && (
@@ -995,8 +1069,8 @@ function App() {
           </section>
         ) : (
           <>
-            <div className={`content ${selected ? "with-editor" : ""}`}>
-              <section className="record-list">
+            <div className={`content ${tab === "task" ? "task-content" : "document-content"} ${selected ? "with-editor" : ""} ${isDocumentTab && selected && documentListCollapsed ? "list-collapsed" : ""}`}>
+              <section id="document-list" className="record-list" ref={listRef} aria-label={tab === "task" ? "Tasks" : "Documents"}>
                 {tab === "task" ? (
                   <>
                     {completed.length > 0 && (
@@ -1018,7 +1092,7 @@ function App() {
                         <p>Add a task when something comes to mind.</p>
                       </div>
                     )}
-                    {tasks.map(taskCard)}
+                    <div className="task-grid">{tasks.map(taskCard)}</div>
 
                   </>
                 ) : (
@@ -1072,33 +1146,17 @@ function App() {
                 )}
               </section>
               {selected && draft && (
-                <section className="editor panel">
+                <section className="editor panel" aria-label={draft.kind === "task" ? "Task editor" : "Document editor"}>
                   <div className="editor-toolbar">
                     <span role="status" className={dirty ? "pending" : ""}>
                       {saveState}
                     </span>
                     <div>
-                      <button onClick={() => void save()}>Save</button>
-                      <button onClick={() => void showHistory()}>
-                        History
-                      </button>
-                      <button
-                        aria-label="Close editor"
-                        onClick={() => {
-                          if (!dirty) {
-                            setSelected(null);
-                            setDraft(null);
-                          } else
-                            void save().then((ok) => {
-                              if (ok) {
-                                setSelected(null);
-                                setDraft(null);
-                              }
-                            });
-                        }}
-                      >
-                        ×
-                      </button>
+                      {!isDocumentTab && <>
+                        <button disabled={!dirty || saveState === "Saving…"} onClick={() => void save()}>Save</button>
+                        <button disabled={!base} onClick={() => void showHistory()}>History</button>
+                      </>}
+                      <button aria-label="Close editor" onClick={() => void closeEditor()}>×</button>
                     </div>
                   </div>
                   <input
@@ -1201,25 +1259,9 @@ function App() {
                         >
                           Restore from Trash
                         </button>
-                      ) : (
-                        <button
-                          onClick={() =>
-                            void (async () => {
-                              if (dirty && !(await save())) return;
-                              const current = cloud!.entries.get(draft.id);
-                              if (
-                                current &&
-                                !(await mutate(current, draft, true))
-                              )
-                                return;
-                              setSelected(null);
-                              setDraft(null);
-                            })()
-                          }
-                        >
-                          Move to Trash
-                        </button>
-                      ))}
+                      ) : !isDocumentTab ? (
+                        <button disabled={busy || saveState === "Saving…"} onClick={() => void trashSelected()}>Move to Trash</button>
+                      ) : null)}
                   </div>
                   {history && (
                     <div className="history">
@@ -1281,10 +1323,25 @@ function App() {
             </div>
           </>
         )}
-        <footer>JNotes · A place for what matters.</footer>
+        {tab === "task" && <button className="primary floating-task" aria-label="Add task" title="New task"
+          disabled={busy} onClick={() => void create("task")}>＋</button>}
       </main>
     </div>
   );
+}
+function NavIcon({ name }: { name: "calendar" | "trash" | "panel" }) {
+  return <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {name === "calendar" ? <>
+      <rect x="3.5" y="5.5" width="17" height="15" rx="2" />
+      <path d="M8 3v5m8-5v5M3.5 10.5h17" />
+    </> : name === "trash" ? <>
+      <path d="M4 6h16M9 6V3.5h6V6M6 6l1.1 14h9.8L18 6M10 10v6m4-6v6" />
+    </> : <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M9 4v16m7-11-3 3 3 3" />
+    </>}
+  </svg>;
 }
 function roman(n: number): string {
   let s = "";
