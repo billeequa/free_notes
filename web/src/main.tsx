@@ -93,6 +93,8 @@ function App() {
   const [documentListCollapsed, setDocumentListCollapsed] = useState(false);
   const [documentMenuOpen, setDocumentMenuOpen] = useState(false);
   const documentMenuRef = useRef<HTMLDivElement>(null);
+  const [cardMenuId, setCardMenuId] = useState<string | null>(null);
+  const cardMenuRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLElement>(null);
   const centeredTask = useRef<string | null>(null);
   const isDocumentTab = tab === "note" || tab === "journal";
@@ -362,6 +364,7 @@ function App() {
   }, [ready, draft, busy, cloud, version]);
   useEffect(() => {
     setDocumentMenuOpen(false);
+    setCardMenuId(null);
   }, [selected, tab]);
   useEffect(() => {
     if (!documentMenuOpen) return;
@@ -381,6 +384,24 @@ function App() {
       document.removeEventListener("keydown", escape);
     };
   }, [documentMenuOpen]);
+  useEffect(() => {
+    if (!cardMenuId) return;
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !cardMenuRef.current?.contains(event.target)) setCardMenuId(null);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        cardMenuRef.current?.querySelector("button")?.focus();
+        setCardMenuId(null);
+      }
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [cardMenuId]);
   // Recenter once after the two-column task grid becomes a single list.
   // Do not recenter on autosave or subsequent refreshes while reading.
   useLayoutEffect(() => {
@@ -514,6 +535,17 @@ function App() {
     setHistory(null);
     setDocumentListCollapsed(false);
     setDocumentMenuOpen(false);
+  }
+  async function trashDocumentCard(entry: Entry) {
+    if (!cloud || busy || inFlight.current) return;
+    setCardMenuId(null);
+    if (selected === entry.payload.id) {
+      await trashSelected();
+      return;
+    }
+    // Keep a different open document (and its unsaved draft) untouched.
+    const current = cloud.entries.get(entry.payload.id);
+    if (current && !current.remote.deleted) await mutate(current, current.payload, true);
   }
   async function logout(global = false) {
     if (dirty && !(await save())) return;
@@ -1069,7 +1101,7 @@ function App() {
           </section>
         ) : (
           <>
-            <div className={`content ${tab === "task" ? "task-content" : "document-content"} ${selected ? "with-editor" : ""} ${isDocumentTab && selected && documentListCollapsed ? "list-collapsed" : ""}`}>
+            <div className={`content ${tab === "task" ? "task-content" : "document-content"} ${isDocumentTab ? "notebook-content" : ""} ${selected ? "with-editor" : ""} ${isDocumentTab && selected && documentListCollapsed ? "list-collapsed" : ""}`}>
               <section id="document-list" className="record-list" ref={listRef} aria-label={tab === "task" ? "Tasks" : "Documents"}>
                 {tab === "task" ? (
                   <>
@@ -1103,31 +1135,49 @@ function App() {
                         Date.parse(a.payload.modified_at),
                     )
                     .map((e) => (
-                      <button
-                        key={e.payload.id}
-                        onClick={() => void openEntry(e)}
-                        className={`document-card ${selected === e.payload.id ? "selected" : ""}`}
-                      >
-                        <div className="document-date">
-                          {new Date(e.payload.modified_at).toLocaleDateString(
-                            undefined,
-                            { month: "short", day: "numeric" },
-                          )}
-                          <span>
-                            {e.payload.subtype === "double_x_day"
-                              ? "✕✕"
-                              : e.payload.kind === "task"
-                                ? "✓"
-                                : ""}
-                          </span>
-                        </div>
-                        <h2>{e.payload.title || "Untitled"}</h2>
-                        <p>
-                          {e.payload.body.slice(0, 140) ||
-                            e.payload.description.slice(0, 140) ||
-                            "A little space for your thoughts."}
-                        </p>
-                      </button>
+                      <div className={`document-card-shell ${cardMenuId === e.payload.id ? "menu-open" : ""}`} key={e.payload.id}>
+                        <button
+                          onClick={() => void openEntry(e)}
+                          className={`document-card ${selected === e.payload.id ? "selected" : ""}`}
+                          aria-pressed={selected === e.payload.id}
+                        >
+                          <div className="document-date">
+                            {new Date(e.payload.modified_at).toLocaleDateString(
+                              undefined,
+                              { month: "short", day: "numeric" },
+                            )}
+                            <span>
+                              {e.payload.subtype === "double_x_day"
+                                ? "✕✕"
+                                : e.payload.kind === "task"
+                                  ? "✓"
+                                  : ""}
+                            </span>
+                          </div>
+                          <h2>{e.payload.title || "Untitled"}</h2>
+                          <p>
+                            {e.payload.body.slice(0, 140) ||
+                              e.payload.description.slice(0, 140) ||
+                              "A little space for your thoughts."}
+                          </p>
+                        </button>
+                        {isDocumentTab && (
+                          <div className="document-card-actions" ref={cardMenuId === e.payload.id ? cardMenuRef : undefined}>
+                            <button className="card-overflow-toggle"
+                              aria-label={`Actions for ${e.payload.title || "Untitled"}`}
+                              title="Document actions" aria-expanded={cardMenuId === e.payload.id}
+                              aria-controls={`card-actions-${e.payload.id}`}
+                              disabled={busy}
+                              onClick={() => setCardMenuId(id => id === e.payload.id ? null : e.payload.id)}>•••</button>
+                            {cardMenuId === e.payload.id && (
+                              <div className="menu card-menu" id={`card-actions-${e.payload.id}`}>
+                                <button disabled={busy || saveState === "Saving…"}
+                                  onClick={() => void trashDocumentCard(e)}>Move to Trash</button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     ))
                 )}
                 {tab !== "task" && !entries.length && (
