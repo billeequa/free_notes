@@ -110,10 +110,11 @@ class NotesRepository(private val context: Context, val workspace: Workspace = W
         }
     }
 
-    suspend fun listActiveNotes(): List<NoteDocument> = withContext(Dispatchers.IO) {
+    suspend fun listActiveNotes(force: Boolean = false): List<NoteDocument> = withContext(Dispatchers.IO) {
         storageMutex.withLock {
             val root = rootDirectoryOrNull() ?: return@withContext emptyList()
-            reconcileIndex(root)
+            if(force) { index=null; indexReady=false }
+            reconcileIndex(root, force)
             index!!.snapshot().notes
         }
     }
@@ -149,14 +150,14 @@ class NotesRepository(private val context: Context, val workspace: Workspace = W
         }
     }
 
-    private fun reconcileIndex(root: DocumentFile) {
+    private fun reconcileIndex(root: DocumentFile, force: Boolean = false) {
         val cached = indexFor(root.uri)
         val children = documents.children(root).filter { it.isNote }
         val time = System.currentTimeMillis()
         val present = children.mapTo(hashSetOf()) { it.uri.toString() }
         children.forEach { entry ->
             val previous = cached.entries[entry.uri.toString()]
-            if (previous == null || !previous.matches(entry, time) || hasRecovery(entry.uri)) {
+            if (force || previous == null || !previous.matches(entry, time) || hasRecovery(entry.uri)) {
                 readSummary(entry, false)?.let {
                     cached.put(IndexedNote(it, entry.modifiedMillis, entry.size, time))
                 }
@@ -263,6 +264,13 @@ class NotesRepository(private val context: Context, val workspace: Workspace = W
         storageMutex.withLock {
             ensureIndex(requireRootDirectory())
             index!!.doubleXDates.containsKey(date)
+        }
+    }
+
+    /** Reading list previews must never enqueue a write or update an editor session. */
+    suspend fun loadReadingNote(uriString: String): EditableNote? = withContext(Dispatchers.IO) {
+        storageMutex.withLock {
+            DocumentFile.fromSingleUri(context, Uri.parse(uriString))?.let { readEditableNote(it, false) }
         }
     }
 

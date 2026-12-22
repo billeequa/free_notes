@@ -29,6 +29,8 @@ class SyncWorker(context: Context, params: WorkerParameters): CoroutineWorker(co
         if(!SyncRuntime.enabled(applicationContext)||SyncHealth.paused(applicationContext))return@withContext Result.success()
         SyncRuntime.workerMutex.withLock {
             var key:ByteArray?=null
+            var applied=false
+            SyncRuntime.status(applicationContext,"Syncing…",workspace)
             try {
                 val c=applicationContext;val prefs=SyncRuntime.prefs(c);val store=SyncRuntime.store(c,workspace)
                 val secret=runCatching {SyncSecrets(c).read()}.getOrElse {throw SyncApi.AuthRequired()}
@@ -54,8 +56,8 @@ class SyncWorker(context: Context, params: WorkerParameters): CoroutineWorker(co
                     vault.getString("key_id")!=store.meta("key_id") || state.getLong("high_water")<store.meta("floor","0").toLong())throw SyncApi.CloudChanged()
                 SyncConnection.saveActive(c,connection.service)
                 require(repo.rootFolderUri().first()?.toString()==store.meta("root_uri")){"Notes folder differs; relink before syncing"}
-                repo.recoverSyncApplies(store);val reconciled=repo.reconcileForSync(store)
-                val deadline=System.currentTimeMillis()+30000;var applied=false;var count=0;var bytes=0
+                repo.recoverSyncApplies(store);store.discardMetadataOnlyPending();val reconciled=repo.reconcileForSync(store)
+                val deadline=System.currentTimeMillis()+30000;var count=0;var bytes=0
                 fun decrypt(r:JSONObject):JSONObject = SyncCrypto.openRecord(key!!,r,workspace.recordDeployment(store.meta("deployment")),
                     store.meta("owner"),store.meta("key_id"))
                 suspend fun acceptRemote(remote:JSONObject) {
@@ -111,7 +113,7 @@ class SyncWorker(context: Context, params: WorkerParameters): CoroutineWorker(co
                     acceptRemote(remote)
                     cursor=remote.getLong("seq");store.setMeta("cursor",cursor.toString());store.setMeta("floor",maxOf(cursor,store.meta("floor","0").toLong()).toString())
                 }
-                if(cursor<page.getLong("high_water")){if(applied)SyncRuntime.localChanges.tryEmit(Unit);SyncRuntime.schedule(c,continuation=true);return@withLock Result.success()}
+                if(cursor<page.getLong("high_water")){SyncRuntime.status(c,"Syncing — more cloud changes queued",workspace);SyncRuntime.schedule(c,continuation=true);return@withLock Result.success()}
                 val operations = store.pending()
                 val hosting = if (operations.isNotEmpty() && workspace == Workspace.PERSONAL) HostedNoteSync.capabilities(api) else null
                 val hostedNotes = if (operations.isEmpty()) emptySet() else HostedNoteSync.hostedIds(api, hosting)
@@ -133,7 +135,6 @@ class SyncWorker(context: Context, params: WorkerParameters): CoroutineWorker(co
                     count++;bytes+=op.content.toByteArray(Charsets.UTF_8).size
                 }
                 api.rpc("ack_cursor",JSONObject().put("p_device_id",store.meta("device")).put("p_epoch",store.meta("epoch")).put("p_cursor",cursor))
-                if(applied)SyncRuntime.localChanges.tryEmit(Unit)
                 prefs.edit().putLong(if(workspace==Workspace.WORK)"work_last_sync" else "last_sync",System.currentTimeMillis()).apply()
                 val hasConflicts = store.conflicts().isNotEmpty()
                 SyncRuntime.status(c,if(hasConflicts)"Conflict — action needed" else if(store.count()>0||!reconciled)"Saved on phone — pending upload" else "Synced",workspace)
@@ -153,7 +154,7 @@ class SyncWorker(context: Context, params: WorkerParameters): CoroutineWorker(co
             catch(e:IllegalArgumentException){SyncRuntime.status(applicationContext,"Unsupported cloud/local record — repair required. Phone files preserved.",workspace);Result.failure()}
             catch(e:org.json.JSONException){SyncRuntime.status(applicationContext,"Damaged cloud record — repair required. Phone files preserved.",workspace);Result.failure()}
             catch(e:Exception){SyncRuntime.status(applicationContext,"Saved on phone — sync paused; retry or recover in Settings",workspace);Result.retry()}
-            finally{key?.fill(0)}
+            finally{if(applied)SyncRuntime.localChanges.tryEmit(Unit);key?.fill(0)}
         }
     }
 }

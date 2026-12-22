@@ -70,6 +70,7 @@ data class PlainNotesUiState(
     val doubleXPromptDate: LocalDate? = null,
     val isLoading: Boolean = true,
     val notes: List<NoteDocument> = emptyList(),
+    val readingRefresh: Long = 0,
     val journals: List<NoteDocument> = emptyList(),
     val trash: List<NoteDocument> = emptyList(),
     val trashLoading: Boolean = false,
@@ -95,7 +96,8 @@ class PlainNotesViewModel(application: Application, val workspace: Workspace = W
 
     init {
         viewModelScope.launch { com.plainnotes.android.sync.SyncRuntime.localChanges.collect {
-            refreshState()
+            try { refreshState(force = true) } catch (e: CancellationException) { throw e } catch (e: Exception) { postStatus(e.message ?: "Unable to refresh notes.") }
+            _uiState.update { it.copy(readingRefresh = it.readingRefresh + 1) }
             loadTodos(force = true)
         } }
         viewModelScope.launch {
@@ -295,6 +297,7 @@ class PlainNotesViewModel(application: Application, val workspace: Workspace = W
     suspend fun saveNote(note: EditableNote): EditableNote? {
         return try {
             val saved = repository.saveNote(note)
+            if(saved.title.startsWith(com.plainnotes.android.data.BOOK_PREFIX)) _uiState.update { it.copy(readingRefresh=it.readingRefresh+1) }
             if(com.plainnotes.android.sync.SyncRuntime.editing.remove(note.documentUri.toString())) com.plainnotes.android.sync.SyncRuntime.editing.add(saved.documentUri.toString())
             saved
         } catch (error: CancellationException) {
@@ -486,9 +489,11 @@ class PlainNotesViewModel(application: Application, val workspace: Workspace = W
         }
     }
 
-    private suspend fun refreshState() {
+    suspend fun loadReadingNote(uriString: String): EditableNote? = repository.loadReadingNote(uriString)
+
+    private suspend fun refreshState(force: Boolean = false) {
         try {
-            repository.listActiveNotes()
+            repository.listActiveNotes(force)
         } finally {
             _uiState.update { it.copy(isLoading = false) }
         }

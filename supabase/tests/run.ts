@@ -386,8 +386,10 @@ assert.equal(tokens.scope, scope);
 assert.equal((await post("/chatgpt/token", "", exchange)).status, 400);
 const listed = await (await rpcCall(tokens.access_token, "tools/list")).json();
 assert.deepEqual(listed.result.tools.map((tool: { name: string }) => tool.name), [
-  "list_personal_todos", "create_personal_todo", "complete_personal_todo", "get_personal_todo_action",
+  "list_personal_todos", "create_personal_todo", "complete_personal_todo",
+  "list_personal_movies", "create_personal_movie", "update_personal_movie", "complete_personal_movie", "get_personal_todo_action",
   "request_personal_todo_trash", "get_personal_todo_trash",
+  "list_personal_books", "create_personal_book", "update_personal_book", "finish_personal_book",
   "list_personal_notes", "create_personal_note", "request_personal_note_access", "get_personal_note_access",
   "read_personal_note", "append_personal_note", "edit_personal_note", "get_personal_note_action", "decide_jnotes_approval",
 ]);
@@ -809,6 +811,41 @@ assert.equal(finalTask.envelope.source.id, stableTask.id, "successors keep a bou
 assert.equal((await decodeRecord(master, identity, finalTask)).completed_at, null);
 await assert.rejects(decodeRecord(master, identity, { ...finalTask, deleted: false }));
 console.log("PASS: server saves, duplicate retries, recurring task continuations, immediate Trash, shared projections, and owner-only decryption.");
+// Movies are ordinary encrypted tasks; renames keep IDs, flags, descriptions and creation time.
+const movieRequest = {requestId:crypto.randomUUID(),title:"Fixture movie",description:"Original description"};
+assert.equal((await noteCall("create_personal_movie",movieRequest)).status,"applied");
+assert.equal((await noteCall("list_personal_movies")).tasks[0].title,movieRequest.title);
+const movieEdit = await noteCall("update_personal_movie",{taskId:movieRequest.requestId,title:"Renamed movie"});
+assert.equal(movieEdit.status,"queued");
+assert.equal((await post("/chatgpt/pending",ownerBearer,{grant:noteGrant,trash:true}).then(r=>r.json())).action,null);
+const movieAction=(await post("/chatgpt/pending",ownerBearer,{grant:noteGrant,trash:true,movieUpdate:true}).then(r=>r.json())).action;
+assert.equal(movieAction.id,movieEdit.actionId);
+assert.equal(movieAction.title,"🎬 Renamed movie");
+await as("authenticated",owner,session);
+let movieCursor=(await scalar("select get_vault() as v")).high_water;
+const movieRemote=(await scalar("select get_changes($1,$2,1) as v",[restoredPersonalEpoch,movieCursor-1])).changes[0];
+const moviePayload=await decodeRecord(master,identity,movieRemote);
+assert.equal(moviePayload.description,movieRequest.description);
+const renamedMovie={...moviePayload,title:movieAction.title};
+const movieEnvelope=await seal(master,key,jsonBytes(renamedMovie),recordAAD(identity.deployment,owner,key,moviePayload.id,2,false));
+assert.equal((await scalar(applyQueued,[noteGrant,movieAction.id,restoredPersonalEpoch,movieCursor,device,JSON.stringify([{id:moviePayload.id,revision:1,envelope:movieEnvelope}]),false])).status,"applied");
+movieCursor=(await scalar("select get_vault() as v")).high_water;
+assert.equal((await post("/chatgpt/replace",ownerBearer,{grant:noteGrant,epoch:restoredPersonalEpoch,cursor:movieCursor,projectionVersion:2,
+  tasks:[{...task(moviePayload.id,2,false),title:renamedMovie.title,createdAt:moviePayload.created_at}]})).status,200);
+assert.equal((await noteCall("complete_personal_movie",{taskId:moviePayload.id})).status,"applied");
+assert.deepEqual((await noteCall("list_personal_movies")).tasks,[]);
+const books = await noteCall("list_personal_books");
+assert.ok(!books.books || books.books.every((book:any)=>!book.title.startsWith("[JNotes book] ")));
+const bookRequest={requestId:crypto.randomUUID(),title:"Fixture book",fields:{author:"Author",status:"reading",page:"12"}};
+const bookResult=await noteCall("create_personal_book",bookRequest);
+assert.equal(bookResult.status,"applied");
+await as("authenticated",owner,session);
+const bookCursor=(await scalar("select get_vault() as v")).high_water;
+const bookRemote=(await scalar("select get_changes($1,$2,1) as v",[restoredPersonalEpoch,bookCursor-1])).changes[0];
+const bookPayload=await decodeRecord(master,identity,bookRemote);
+assert.equal(bookPayload.title,"[JNotes book] Fixture book");
+assert.equal(JSON.parse(bookPayload.body).page,"12");
+console.log("PASS: movie creation, update compatibility, revisioned rename, watched and book creation.");
 await hostedAcceptance({ select: scalar, as: (role, user, sid) => role === "postgres" ? db.exec("reset role").then(() => {}) : as(role, user, sid),
   denied, rpc: sqlRpc, owner, session, ownerBearer, access: noteTokens.access_token, epoch: restoredPersonalEpoch, keyId: key,
   master, deployment: bootstrap.deployment_id, writeKey, device, grant: noteGrant,

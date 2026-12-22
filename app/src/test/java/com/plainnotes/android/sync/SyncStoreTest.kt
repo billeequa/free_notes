@@ -22,6 +22,17 @@ class SyncStoreTest {
     private val date=OffsetDateTime.parse("2026-10-18T12:00:00Z")
     @Before fun setup(){context.deleteDatabase("web-sync.db");SyncRuntime.prefs(context).edit().clear().commit();store=SyncStore(context)}
     @After fun close(){store.close()}
+    @Test fun cloudNoteOrderAndSubsecondTimestampAreNotLocalEdits() {
+        val local="note:content://test/book"
+        val id=store.idFor(local)
+        val p=SyncPayload.newPersonalNote(id,"[JNotes book] Fixture","body",date)
+        val remote=JSONObject(p.toString()).put("order",DateTimeFixture()).put("modified_at","2026-10-18T12:00:00.987Z")
+        assertEquals(SyncPayload.canonical(p),SyncPayload.canonical(remote))
+        store.accept(id,local,JSONObject().put("revision",1).put("deleted",false),remote)
+        assertFalse(store.capture(local,p,false))
+        assertEquals(0,store.count())
+    }
+    private fun DateTimeFixture()=date.toInstant().toEpochMilli()
     @Test fun disabledCaptureDoesNotCreateDatabaseOrScheduleWork() {
         val n=EditableNote(Uri.parse("content://test/n"),"n.txt","Untouched","body",date,date,false)
         SyncRuntime.captureNote(context,n);SyncRuntime.captureTodos(context,listOf(TodoItem(title="local")))

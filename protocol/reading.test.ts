@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BOOK_PREFIX, MOVIE_PREFIX, blankBook, changedBook, encodeBook, isBook, isMovie,
-  parseBook, progressLabel, readingOrder, titleOf } from "../web/src/reading.ts";
+  parseBook, progressLabel, readingOrder, titleOf, bookPatch } from "../web/src/reading.ts";
 import type { Payload } from "./types";
 const now = "2026-12-22T00:00:00.000Z";
 function record(title: string, changes = {}, id = title) {
@@ -33,4 +33,15 @@ test("currently reading pinned first then recent; movie is just a task marker", 
   assert.deepEqual(readingOrder(entries).map(e=>titleOf(e.payload)),["pinned","new"]);
   const movie={...entries[0].payload,kind:"task",title:MOVIE_PREFIX+"Film"} as Payload;
   assert(isMovie(movie)); assert.equal(titleOf(movie),"Film"); assert(!isBook(movie));
+});
+
+test("MCP patches validate fields and preserve omitted book metadata",()=>{
+  const old={...blankBook(),author:"Author",notes:"Keep this",medium:"borrowed" as const,lender:"Friend",status:"reading" as const,page:"12"};
+  const patch=bookPatch({status:"finished"});
+  assert(patch);
+  const finished=changedBook(old,{...old,...patch},now);
+  assert.equal(finished.author,"Author");assert.equal(finished.notes,"Keep this");
+  assert.equal(finished.lender,"Friend");assert.equal(finished.page,"12");
+  assert.equal(finished.finished_at,now);assert.equal(finished.returned,false);
+  for(const bad of [{percent:"101"},{due:"2027-02-31"},{medium:"bad"},{progress_at:now},{pinned:"true"}]) assert.equal(bookPatch(bad),null);
 });

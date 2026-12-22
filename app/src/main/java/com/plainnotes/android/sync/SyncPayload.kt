@@ -13,9 +13,14 @@ object SyncPayload {
     fun canonical(value: Any?): String = when (value) {
         null, JSONObject.NULL -> "null"
         is JSONObject -> value.keys().asSequence().toList().sorted().joinToString(",", "{", "}") {
-            var field=if(value.optString("kind")=="task" && it=="modified_at")value.get("created_at") else value.get(it)
+            val kind=value.optString("kind")
+            var field=when {
+                kind=="task" && it=="modified_at" -> value.get("created_at")
+                kind in listOf("note","journal") && it=="order" -> 0
+                else -> value.get(it)
+            }
             if(value.has("kind") && it=="flags")field=JSONArray(TodoFlag.entries.filter {f-> (0 until value.getJSONArray("flags").length()).any {i->value.getJSONArray("flags").getString(i)==f.key}}.map{f->f.key})
-            if(value.has("kind") && it in listOf("created_at","modified_at","completed_at") && field is String)field=OffsetDateTime.parse(field).toInstant().toString()
+            if(value.has("kind") && it in listOf("created_at","modified_at","completed_at") && field is String)field=OffsetDateTime.parse(field).let { if(kind in listOf("note","journal")) it.withNano(0) else it }.toInstant().toString()
             JSONObject.quote(it) + ":" + canonical(field)
         }
         is JSONArray -> (0 until value.length()).joinToString(",", "[", "]") { canonical(value.get(it)) }
