@@ -18,7 +18,7 @@ import java.net.URL
 /** No credentials or note content are sent. Private releases use the signed-in browser. */
 object AppUpdates {
     val releasesUrl = "https://github.com/${BuildConfig.UPDATE_REPOSITORY}/releases"
-    data class Release(val versionCode: Long, val label: String, val apkUrl: String)
+    data class Release(val versionCode: Long, val label: String, val apkUrl: String, val notes: String = "")
 
     suspend fun latest(): Release? = withContext(Dispatchers.IO) {
         val connection = connect("https://api.github.com/repos/${BuildConfig.UPDATE_REPOSITORY}/releases/latest")
@@ -30,10 +30,11 @@ object AppUpdates {
             require(connection.responseCode == 200) { "Cannot check updates (${connection.responseCode}). Try again later." }
             val release = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
             val assets = release.getJSONArray("assets")
+            val body = release.optString("body", "")
             (0 until assets.length()).mapNotNull { index ->
                 val asset = assets.getJSONObject(index)
                 val code = Regex("jnotes-(\\d+)\\.apk").matchEntire(asset.getString("name"))?.groupValues?.get(1)?.toLongOrNull()
-                code?.let { Release(it, release.optString("name", release.getString("tag_name")), asset.getString("browser_download_url")) }
+                code?.let { Release(it, release.optString("name", release.getString("tag_name")), asset.getString("browser_download_url"), body) }
             }.maxByOrNull { it.versionCode }
                 ?: error("This release has no update APK. Open Releases for details.")
         } finally { connection.disconnect() }

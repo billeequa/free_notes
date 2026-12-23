@@ -17,6 +17,13 @@ android {
         require(Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+").matches(updateRepository))
         buildConfigField("String", "UPDATE_REPOSITORY", "\"$updateRepository\"")
         buildConfigField("String", "SYNC_DIRECTORY_URL", "\"https://raw.githubusercontent.com/$updateRepository/main/config/jnotes-service.json\"")
+        val releaseNotes = providers.fileContents(rootProject.layout.projectDirectory.file("releases/NOTES.md")).asText.orElse("").get()
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("\r", "")
+            .replace("\t", "\\t")
+            .replace("\n", "\\n")
+        buildConfigField("String", "RELEASE_NOTES", "\"$releaseNotes\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

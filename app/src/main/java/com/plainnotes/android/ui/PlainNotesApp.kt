@@ -239,7 +239,9 @@ private fun PlainNotesAppContent(
             }
         }
 
-        PatchNotesPopup()
+        var patchNotesVisible by remember { mutableStateOf(false) }
+        PatchNotesPopup(onVisibleChanged = { patchNotesVisible = it })
+        StartupUpdateCheck(enabled = uiState.isStorageConfigured && !patchNotesVisible)
         uiState.doubleXPromptDate?.let { date ->
             AlertDialog(onDismissRequest = viewModel::declineDoubleXPrompt,
                 title = { Text("Double X Day?") },
@@ -1420,11 +1422,13 @@ private fun shortDateTime(value: OffsetDateTime): String {
 
 
 @Composable
-private fun PatchNotesPopup() {
+private fun PatchNotesPopup(onVisibleChanged: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
     val preferences = remember { context.getSharedPreferences("release-notes", android.content.Context.MODE_PRIVATE) }
     val version = com.plainnotes.android.BuildConfig.VERSION_CODE
-    var visible by remember { mutableStateOf(preferences.getInt("seen-version", 0) < version) }
+    val notes = remember { com.plainnotes.android.update.parsePatchNotes(com.plainnotes.android.BuildConfig.RELEASE_NOTES) }
+    var visible by remember { mutableStateOf(preferences.getInt("seen-version", 0) < version && notes.isNotEmpty()) }
+    LaunchedEffect(visible) { onVisibleChanged(visible) }
     fun dismiss() {
         preferences.edit().putInt("seen-version", version).apply()
         visible = false
@@ -1432,12 +1436,8 @@ private fun PatchNotesPopup() {
     if (visible) AlertDialog(
         onDismissRequest = { dismiss() },
         title = { Text("What's new in ${com.plainnotes.android.BuildConfig.VERSION_NAME}") },
-        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Tasks, Books, and Movies pills now stay centered at the top with consistent spacing and scroll position as you switch between tabs.")
-            Text("Swiping movie items in the Movies tab works just like standard to-do items, and swiping right from To Do now goes to Journal first.")
-            Text("The Currently reading summary card is full width with a larger heading and italicized book titles.")
-            Text("In Books, tap a Currently reading card to jump straight to a quick progress update, or tap the 3-dot button on the right to open the wider full book editor with distinct Status and Medium pills.")
-            Text("To-do creation checkboxes are now evenly spaced, with the emoji placed after Movie (Movie 🎬).")
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            notes.forEach { item -> Text("• $item") }
         } },
         confirmButton = { TextButton(onClick = { dismiss() }) { Text("Got it") } },
     )
