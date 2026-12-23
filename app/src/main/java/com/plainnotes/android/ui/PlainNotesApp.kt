@@ -1433,9 +1433,11 @@ private fun PatchNotesPopup() {
         onDismissRequest = { dismiss() },
         title = { Text("What's new in ${com.plainnotes.android.BuildConfig.VERSION_NAME}") },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Repeating tasks have a green badge before the title. Their card color reflects the repeat setting and any other tags. Edit a task to find 🔁 below its description.")
-            Text("Each theme button previews its colors across the whole button. App and reader font choices show Aa samples at each size.")
-            Text("Check for updates stays the same size while it runs.")
+            Text("Tasks, Books, and Movies pills now stay centered at the top with consistent spacing and scroll position as you switch between tabs.")
+            Text("Swiping movie items in the Movies tab works just like standard to-do items, and swiping right from To Do now goes to Journal first.")
+            Text("The Currently reading summary card is full width with a larger heading and italicized book titles.")
+            Text("In Books, tap a Currently reading card to jump straight to a quick progress update, or tap the 3-dot button on the right to open the wider full book editor with distinct Status and Medium pills.")
+            Text("To-do creation checkboxes are now evenly spaced, with the emoji placed after Movie (Movie 🎬).")
         } },
         confirmButton = { TextButton(onClick = { dismiss() }) { Text("Got it") } },
     )
