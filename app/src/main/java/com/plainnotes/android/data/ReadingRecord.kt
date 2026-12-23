@@ -62,5 +62,5 @@ fun readingOrder(entries: List<ReadingEntry>): List<ReadingEntry> =
             .thenBy { it.note.documentUri.toString() })
 
 data class ReadingOptions(val books: Boolean = true, val movies: Boolean = false,
-    val reader: Boolean = true, val inlineBooks: Boolean = false, val inlineMovies: Boolean = false)
+    val reader: Boolean = true, val inlineBooks: Boolean = false, val inlineMovies: Boolean = false, val recentCompleted: Boolean = true)
 

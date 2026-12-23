@@ -88,6 +88,8 @@ fun TodoScreen(
     movieMode: Boolean = false,
     includeMovies: Boolean = false,
     inlineBooks: List<com.plainnotes.android.data.ReadingEntry> = emptyList(),
+    showRecentCompleted: Boolean = true,
+    viewControls: (@Composable () -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val allItems = remember(state.todos, movieMode, includeMovies) { state.todos.filter { if(movieMode) it.title.startsWith(MOVIE_PREFIX) else includeMovies || !it.title.startsWith(MOVIE_PREFIX) }.sortedBy { it.addedAt.toInstant() } }
@@ -122,9 +124,14 @@ fun TodoScreen(
         todoArchive(completed, archiveDate.first, archiveDate.second)
     }
     var expandedFolders by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    val rows = remember(items, archive, expandedFolders, filter) {
-        if (filter == "Normal") groupedTodoRows(open, archive, expandedFolders)
-        else items.map { TodoListRow.Task(it) }
+    val rows = remember(items, archive, expandedFolders, filter, showRecentCompleted, viewControls != null) {
+        if (filter == "Normal") groupedTodoRows(open, archive, expandedFolders, showRecentCompleted, viewControls != null)
+        else if(viewControls != null) buildList {
+            val boundary = if(filter=="All") items.indexOfFirst { it.completedAt==null }.let { if(it<0) items.size else it } else 0
+            items.take(boundary).forEach { add(TodoListRow.Task(it)) }
+            add(TodoListRow.ViewControls)
+            items.drop(boundary).forEach { add(TodoListRow.Task(it)) }
+        } else items.map { TodoListRow.Task(it) }
     }
     val listState = rememberLazyListState()
     // LazyColumn's 16-dp top padding otherwise exposes the previous card above the target.
@@ -189,7 +196,7 @@ fun TodoScreen(
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.navigationBarsPadding().offset(y = 4.dp),
             ) {
-                Icon(Icons.Rounded.Add, "Add to-do")
+                Icon(Icons.Rounded.Add, if(movieMode) "Add movie" else "Add to-do")
             }
         },
     ) { padding ->
@@ -260,6 +267,7 @@ fun TodoScreen(
                 }
                 items(rows, key = { it.key }, contentType = { it::class }) { row ->
                     when (row) {
+                        TodoListRow.ViewControls -> Column(Modifier.fillMaxWidth().padding(horizontal=8.dp, vertical=4.dp)) { viewControls?.invoke() }
                         is TodoListRow.Folder -> {
                             val folder = row.folder
                             val expanded = folder.id in expandedFolders

@@ -16,6 +16,7 @@ import "./style.css";
 import { WorkspaceGlyph } from "./WorkspaceGlyph";
 import { resolveWorkspace, workspaceDestination } from "./workspace";
 import { completedTaskFolders } from "./todoArchive";
+import { TodoOverviewGrid } from "./TodoOverviewGrid";
 import { BookEditor, ReadingList, ReadingSummary, defaultReadingPrefs, type ReadingPrefs } from "./Reading";
 import { BOOK_PREFIX, MOVIE_PREFIX, blankBook, encodeBook, isBook, isMovie, titleOf, parseBook } from "./reading";
 import { ChatGptConsent, ChatGptSettings } from "./ChatGptAccess";
@@ -181,6 +182,14 @@ function App() {
   const cardMenuRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLElement>(null);
   const centeredTask = useRef<string | null>(null);
+  const newBookFocus = useRef<string | null>(null);
+  const editorTitle = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    if (selected && selected === newBookFocus.current && editorTitle.current) {
+      editorTitle.current.focus(); editorTitle.current.select();
+      newBookFocus.current = null;
+    }
+  }, [selected]);
   const isDocumentTab = tab === "note" || tab === "journal";
   const [draft, setDraft] = useState<Payload | null>(null),
     [base, setBase] = useState<Entry | undefined>(),
@@ -528,8 +537,8 @@ function App() {
   async function create(kind: "note" | "journal" | "task") {
     if (dirty && !(await save())) return;
     const p = newPayload(kind === "note" || tab !== "task" ? kind : todoView === "books" ? "note" : "task");
-    if(tab==="task" && todoView==="books"){p.title=BOOK_PREFIX+"Untitled book"; p.body=encodeBook(blankBook());}
-    if(tab==="task" && todoView==="movies"){p.title=MOVIE_PREFIX+"Untitled movie";}
+    if(tab==="task" && todoView==="books"){p.title=BOOK_PREFIX; p.body=encodeBook(blankBook()); newBookFocus.current=p.id;}
+    if(tab==="task" && todoView==="movies"){p.title=MOVIE_PREFIX;}
     if (kind === "journal") {
       let i = 1;
       const titles = new Set(
@@ -612,7 +621,11 @@ function App() {
     await showHistory(id);
   }
   async function closeEditor() {
-    if (dirtyRef.current && !(await save())) return;
+    const p = draftRef.current;
+    const untouched = p && !baseRef.current && !titleOf(p).trim() &&
+      (isBook(p) ? p.body === encodeBook(blankBook()) : isMovie(p) && !p.description && !p.flags.length && !p.flagged && !p.repeat_on_complete);
+    if (!untouched && dirtyRef.current && !(await save())) return;
+    if (untouched) setDirty(false);
     selectEntry(null);
     setDraft(null);
     setBase(undefined);
@@ -1205,30 +1218,27 @@ function App() {
                   <>
                     <div className="todo-subtabs" role="group" aria-label="To-do views">{(["tasks","books","movies"] as const).map(v=><button key={v} aria-pressed={todoView===v} onClick={()=>void switchTodoView(v)}>{v[0].toUpperCase()+v.slice(1)}</button>)}</div>
                     {todoView==="books" ? <ReadingList records={bookRecords} onOpen={e=>void openEntry(e)}/> : <>
-                    <div className="todo-overview">
-                    {(completed.length > 0 || (todoView==="tasks" && readingPrefs.books)) && (
-                      <details className="archive">
-                        <summary><span>✅ Completed</span><small>{completed.length}</small></summary>
-                        <div className="archive-folders">
-                          {completedFolders.map(folder => (
-                            <details className="archive-folder" key={folder.id}>
-                              <summary><span>{folder.title}</span><small>{folder.items.length}</small></summary>
-                              <div className="archive-items">{folder.items.map(taskCard)}</div>
-                            </details>
-                          ))}
-                        </div>
-                      </details>
-                    )}
-                    {todoView==="tasks" && readingPrefs.books && <ReadingSummary records={bookRecords} onOpen={()=>void switchTodoView("books")}/>}
-                    {todoView==="tasks" && readingPrefs.movies && <button className="reading-summary" onClick={()=>void switchTodoView("movies")}><strong>🎬 Movies</strong><small>{movieRecords.filter(e=>!e.payload.completed_at).length} unwatched</small></button>}
-                    </div>
-                    {tasks.length === 0 && (
-                      <div className="empty">
-                        <h2>A clear page.</h2>
-                        <p>Add a task when something comes to mind.</p>
-                      </div>
-                    )}
-                    <div className="task-grid">{tasks.map(taskCard)}</div>
+                    <TodoOverviewGrid
+                      archive={completed.length > 0 || (todoView==="tasks" && (readingPrefs.books || readingPrefs.movies)) ? (
+                        <details className="archive">
+                          <summary><span>✅ Completed</span><small>{completed.length}</small></summary>
+                          <div className="archive-folders">
+                            {completedFolders.map(folder => (
+                              <details className="archive-folder" key={folder.id}>
+                                <summary><span>{folder.title}</span><small>{folder.items.length}</small></summary>
+                                <div className="archive-items">{folder.items.map(taskCard)}</div>
+                              </details>
+                            ))}
+                          </div>
+                        </details>
+                      ) : null}
+                      overview={[
+                        ...(todoView==="tasks" && readingPrefs.books ? [<ReadingSummary key="books" records={bookRecords} onOpen={()=>void switchTodoView("books")}/>] : []),
+                        ...(todoView==="tasks" && readingPrefs.movies ? [<button key="movies" className="reading-summary" onClick={()=>void switchTodoView("movies")}><strong>🎬 Movies</strong><small>{movieRecords.filter(e=>!e.payload.completed_at).length} unwatched</small></button>] : []),
+                      ]}
+                      tasks={tasks.map(e=>({id:e.payload.id,card:taskCard(e)}))}
+                      empty={<div className="empty"><h2>A clear page.</h2><p>Add a task when something comes to mind.</p></div>}
+                    />
                     {todoView==="tasks" && readingPrefs.inlineBooks && <ReadingList records={bookRecords.filter(e=>parseBook(e.payload)?.status!=="finished")} onOpen={e=>void openEntry(e)} inline/>}
                     </>}
 
@@ -1317,7 +1327,7 @@ function App() {
                 <section className="editor panel" aria-label={draft.kind === "task" ? "Task editor" : "Document editor"}>
                   {isDocumentTab ? (
                     <div className="document-editor-heading">
-                      <input className="title-input" aria-label="Title" placeholder="Untitled"
+                      <input ref={editorTitle} className="title-input" aria-label="Title" placeholder="Untitled"
                         value={titleOf(draft)} onChange={(e) => edit({ ...draft, title: (isBook(draft)?BOOK_PREFIX:isMovie(draft)?MOVIE_PREFIX:"") + e.target.value })} />
                       <div className="editor-toolbar">
                         <span role="status" className={dirty ? "pending" : ""}>{saveState}</span>
@@ -1334,8 +1344,8 @@ function App() {
                           <button aria-label="Close editor" onClick={() => void closeEditor()}>×</button>
                         </div>
                       </div>
-                      <input className="title-input" aria-label="Title"
-                        placeholder={draft.kind === "task" ? "Task title" : "Untitled"}
+                      <input ref={editorTitle} className="title-input" aria-label="Title"
+                        placeholder={isBook(draft) ? "Book title" : isMovie(draft) ? "Movie title" : draft.kind === "task" ? "Task title" : "Untitled"}
                         value={titleOf(draft)} onChange={(e) => edit({ ...draft, title: (isBook(draft)?BOOK_PREFIX:isMovie(draft)?MOVIE_PREFIX:"") + e.target.value })} />
                     </>
                   )}

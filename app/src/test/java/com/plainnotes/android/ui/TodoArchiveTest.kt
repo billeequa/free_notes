@@ -17,6 +17,20 @@ class TodoArchiveTest {
         completedAt = OffsetDateTime.parse(date), flagged = true,
         flags = TodoFlag.entries.toSet())
 
+    @Test fun pillsAreAtBoundaryAndRecentCardsCanBeHidden() {
+        val history=done("2026-10-09T12:00:00-04:00")
+        val active=TodoItem(title="Active")
+        val archive=todoArchive(listOf(history),today,zone)
+        val rows=groupedTodoRows(listOf(active),archive,emptyList(),includeControls=true)
+        assertEquals(TodoListRow.Task(history),rows[rows.size-3])
+        assertEquals(TodoListRow.ViewControls,rows[rows.size-2])
+        assertEquals(TodoListRow.Task(active),rows.last())
+        assertEquals(rows.size-1,todoOpenListIndex(rows))
+        val hidden=groupedTodoRows(listOf(active),archive,emptyList(),showRecent=false,includeControls=true)
+        assertEquals(0,hidden.filterIsInstance<TodoListRow.Task>().count{it.item==history})
+        assertTrue(hidden.any{it is TodoListRow.Folder})
+    }
+
     @Test fun yearsThenMonthsAreOldestFirstWithNoCurrentYearFolder() {
         val items = listOf(done("2026-10-09T12:00:00-04:00"), done("2025-07-01T12:00:00-04:00"),
             done("2026-09-01T12:00:00-04:00"), done("2024-07-01T12:00:00-04:00"),

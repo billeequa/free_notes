@@ -1123,3 +1123,20 @@ a { color: var(--green); }
 .book-fields textarea { min-height:7rem; }
 @media(max-width:650px){.todo-overview {grid-template-columns:1fr;}}
 
+
+/* Same compact overview height; an open archive takes only its own column. */
+.todo-packed { display:grid; grid-template-columns:minmax(0,1fr); gap:.7rem; }
+.todo-packed .packed-slot { min-width:0; }
+.todo-packed .archive { margin:0; }
+.overview-summaries { display:grid; gap:.6rem; }
+.todo-packed:not(.archive-expanded) .overview-archive > .archive { height:100%; }
+.todo-packed:not(.archive-expanded) .overview-reading > .overview-summaries { height:100%; }
+.todo-packed .packed-task > .task { margin:0; }
+@container (min-width: 680px) {
+  .task-content:not(.with-editor) .todo-packed { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch; }
+  .task-content:not(.with-editor) .todo-packed:not(.archive-expanded) .overview-archive:not(:has(+ .overview-reading)),
+  .task-content:not(.with-editor) .todo-packed:not(.archive-expanded) .overview-reading:first-child { grid-column:1/-1; }
+  .task-content:not(.with-editor) .todo-packed.archive-expanded { grid-auto-rows:1px; row-gap:0; grid-auto-flow:row dense; align-items:start; }
+  .task-content:not(.with-editor) .todo-packed.archive-expanded .packed-slot { grid-row-end:span var(--packed-rows,64); }
+  .task-content:not(.with-editor) .todo-packed.archive-expanded .overview-archive { grid-column:1; }
+}

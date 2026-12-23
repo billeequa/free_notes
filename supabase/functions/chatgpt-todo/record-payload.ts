@@ -42,6 +42,7 @@ export function validatePayload(p: Payload, id: string): Payload {
   for (const date of [p.journal_date, p.double_x_date])
     if (date !== null && !/^\d{4}-\d{2}-\d{2}$/.test(date))
       throw Error("Invalid journal date");
+  if (p.kind !== "task") p.order = 0;
   if (p.repeat_on_complete === false) delete p.repeat_on_complete;
   p.flags = ["urgent", "important", "long_term"].filter((f) =>
     p.flags.includes(f),
@@ -72,6 +73,6 @@ export function newPayload(kind: Kind, title = ""): Payload {
     completed_at: null,
     flagged: false,
     flags: [],
-    order: Date.now(),
+    order: kind === "task" ? Date.now() : 0,
   };
 }

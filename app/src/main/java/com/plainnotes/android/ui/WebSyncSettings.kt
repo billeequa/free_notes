@@ -116,7 +116,9 @@ fun WebSyncSettings(workspace: Workspace = Workspace.PERSONAL) {
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Text(if (enabled) status else "Sync is off · saved on phone", style=MaterialTheme.typography.bodyMedium)
         FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp), verticalArrangement=Arrangement.spacedBy(4.dp)) {
-            if (enabled) Button(onClick={run{withContext(Dispatchers.IO){SyncRuntime.retry(context)}}}, enabled=!busy) { Text("Sync now") }
+            if (enabled) Button(onClick={run{withContext(Dispatchers.IO){SyncRuntime.retry(context)}}}, enabled=!busy) {
+                Text(if(status.startsWith("Syncing")) "Syncing…" else if(status.startsWith("Sync requested")) "Sync queued" else "Sync now")
+            }
             FilledTonalButton(onClick={expanded=!expanded}, enabled=!busy) {
                 Text(if (expanded) "Less" else if (enabled) "More" else "Set up sync")
             }

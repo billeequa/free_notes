@@ -248,6 +248,27 @@ export async function hostedAcceptance(deps: Dependencies) {
   assert.equal((await call("create_personal_note", { requestId: newId, title: "New opt-in fixture", body: "Created with devices offline." })).noteId, hostedNew.noteId);
   assert((await call("list_personal_notes")).notes.some((note: any) => note.id === hostedNew.noteId && note.mode === "hosted"));
   await assert.rejects(legacySave(crypto.randomUUID(), newPayload("note"), 0), /HOSTED_CLIENT_UPDATE_REQUIRED/);
+  const book = await call("create_personal_book",{requestId:crypto.randomUUID(),title:"Hosted reading fixture",
+    fields:{author:"Author",status:"reading",page:"10",notes:"Preserve me"}});
+  assert.equal(book.status,"applied",JSON.stringify(book));
+  const bookApproval=await approve(book.noteId);
+  const bookRead=await call("read_personal_note",{approvalId:bookApproval,requestId:crypto.randomUUID()});
+  assert.equal(bookRead.status,"ready");
+  const updateArgs={approvalId:bookApproval,revision:bookRead.revision,currentTitle:bookRead.title,currentBody:bookRead.body,
+    requestId:crypto.randomUUID(),fields:{page:"22"}};
+  const updateBook=await call("update_personal_book",updateArgs);
+  assert.equal(updateBook.status,"applied",JSON.stringify(updateBook));
+  assert.equal((await call("update_personal_book",updateArgs)).status,"applied");
+  const currentBook=await call("read_personal_note",{approvalId:bookApproval,requestId:crypto.randomUUID()});
+  assert.equal(JSON.parse(currentBook.body).page,"22");
+  assert.equal(JSON.parse(currentBook.body).notes,"Preserve me");
+  const finishBook=await call("finish_personal_book",{approvalId:bookApproval,revision:currentBook.revision,
+    currentTitle:currentBook.title,currentBody:currentBook.body,requestId:crypto.randomUUID()});
+  assert.equal(finishBook.status,"applied",JSON.stringify(finishBook));
+  const finishedBook=await call("read_personal_note",{approvalId:bookApproval,requestId:crypto.randomUUID()});
+  assert.equal(JSON.parse(finishedBook.body).status,"finished");
+  assert.equal(JSON.parse(finishedBook.body).page,"22");
+  assert.equal(JSON.parse(finishedBook.body).notes,"Preserve me");
   await as("authenticated", owner, session);
   await select("select hosted_note_disable_all()");
   assert.equal((await select("select hosted_note_capabilities() as v")).futureNotes, false);

@@ -28,7 +28,7 @@ internal object ChatGptTodoSync {
             if (cursor != highWater || store.meta("floor", "0").toLong() > cursor) return false
 
             if (status.optBoolean("canWrite") && status.optBoolean("hasPending")) {
-                val action = JSONObject(api.request(function + "pending", JSONObject().put("grant", grant).put("trash", true)))
+                val action = JSONObject(api.request(function + "pending", JSONObject().put("grant", grant).put("trash", true).put("movieUpdate", true)))
                     .optJSONObject("action")
                 if (action != null && action.getString("grant") == grant && action.getString("epoch") == store.meta("epoch")) {
                     if (apply(api, store, action, cursor, key)) return true
@@ -101,7 +101,7 @@ internal object ChatGptTodoSync {
             "create" -> {
                 if (record != null) true
                 else {
-                    val newTask = TodoItem(id = target, title = action.getString("title"), addedAt = at)
+                    val newTask = TodoItem(id = target, title = action.getString("title"), description = action.optString("description", ""), addedAt = at)
                     changes += SyncPayload.task(newTask) to 0L
                     false
                 }
@@ -115,6 +115,14 @@ internal object ChatGptTodoSync {
                         if (store.record(next.id) == null) changes += SyncPayload.task(next) to 0L
                     }
                 }
+                false
+            }
+            "movie_update" -> if(record==null || synced==null || synced.getString("kind")!="task" ||
+                !synced.isNull("completed_at") || !synced.getString("title").startsWith("🎬 ") ||
+                (action.has("title") && !action.getString("title").startsWith("🎬 "))) true else {
+                val original=SyncPayload.todo(synced)
+                changes += SyncPayload.task(original.copy(title=action.optString("title",original.title),
+                    description=action.optString("description",original.description))) to record.revision
                 false
             }
             "trash" -> if (record == null || synced == null || synced.getString("kind") != "task" ||

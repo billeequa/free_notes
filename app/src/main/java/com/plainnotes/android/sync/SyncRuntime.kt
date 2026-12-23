@@ -97,7 +97,12 @@ object SyncRuntime {
         }catch(e:Exception){SyncHealth.pause(c);throw java.io.IOException(SyncHealth.MESSAGE,e)}
         catch(e:LinkageError){SyncHealth.pause(c);throw java.io.IOException(SyncHealth.MESSAGE,e)}
     }
-    fun retry(c: Context) {SyncHealth.retry(c);schedule(c,periodic=true)}
+    fun retry(c: Context) {
+        SyncHealth.retry(c)
+        status(c,"Sync requested — waiting for network")
+        status(c,"Sync requested — waiting for network",Workspace.WORK)
+        schedule(c,periodic=true)
+    }
     fun disable(c: Context) {
         prefs(c).edit().putBoolean("enabled",false).putString("status","Saved on phone — sync disabled").commit()
         // Initialize WorkManager only if sync has actually been configured.

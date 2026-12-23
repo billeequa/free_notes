@@ -23,7 +23,7 @@ export const noteSnapshotContext = (s: Cursor) => ["note-titles", s.grant, s.epo
 function newPayload(id: string, kind: "task" | "note", title: string, body: string, at: string) {
   return { id, kind, title, body, description: "", created_at: at, modified_at: at,
     subtype: "standard", journal_date: null, double_x_date: null, template_version: 0,
-    completed_at: null, flagged: false, flags: [], order: Date.parse(at) };
+    completed_at: null, flagged: false, flags: [], order: kind === "task" ? Date.parse(at) : 0 };
 }
 
 export function directSaves({ operate, seal, open }: Transport) {
@@ -36,8 +36,8 @@ export function directSaves({ operate, seal, open }: Transport) {
     const changes = [];
 
     if (kind === "create") {
-      const { title } = await open<{ title: string }>(["action", grant, epoch, id], plan.payload);
-      changes.push(await sealDirect(publicKey, context, newPayload(target, "task", title, "", at)));
+      const { title, description } = await open<{ title: string; description?: string }>(["action", grant, epoch, id], plan.payload);
+      changes.push(await sealDirect(publicKey, context, {...newPayload(target, "task", title, "", at),description:description??""}));
       if (tasks) tasks = [...tasks, { id: target, title, revision: 1, flags: [], repeating: false, createdAt: at, lastCompletedAt: null }];
     } else if (kind === "note") {
       const { title, body } = await open<{ title: string; body: string }>(["note-action", id], plan.payload);

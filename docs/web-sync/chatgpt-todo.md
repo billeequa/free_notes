@@ -21,3 +21,17 @@ Reading and editing an existing note still uses an unlocked Personal website or 
 ## Deployment
 
 Apply the Supabase migrations in order, then deploy the `chatgpt-todo` Edge Function. Cloudflare Pages deploys the Personal website and MCP proxy from the production branch. Verify OAuth discovery and the unauthenticated MCP challenge on the public Pages origin. Run the PostgreSQL integration tests, then verify the approval card and return to the same conversation on each supported ChatGPT client.
+
+### Reading and movie lists (1.15.1)
+
+Movies remain prefixed Personal tasks. MCP exposes list, create, update title/description,
+and mark watched; writes require the existing `tasks:write` scope. An update is a revision-bound
+queued action applied by an updated JNotes web session or Android sync; old clients cannot claim it.
+Creation and completion retain direct encrypted saves where enabled.
+
+Books are ordinary structured notes. MCP lists book titles under note sharing, creates new
+books with validated fields, and updates or finishes a book through the existing per-note
+Read + edit approval and revision check. Provide the complete title and JSON body from an
+approved read; the tool changes only explicit fields and maintains progress/finish timestamps.
+Hosted books use existing hosted editing; private books retain device relay. No new access
+to Work records, general note bodies, or deletion is granted.

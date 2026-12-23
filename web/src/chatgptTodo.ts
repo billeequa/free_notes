@@ -84,12 +84,12 @@ export async function approveChatGpt(cloud: Cloud, oauth: Record<string, string>
 }
 
 type PendingAction = {
-  id: string; grant: string; epoch: string; kind: "create" | "complete" | "trash";
-  target: string; requestedAt: string; title?: string;
+  id: string; grant: string; epoch: string; kind: "create" | "complete" | "trash" | "movie_update";
+  target: string; requestedAt: string; title?: string; description?: string;
 };
 
 async function applyNextAction(cloud: Cloud, status: ChatGptStatus) {
-  const { action } = await sendChatGpt<{ action: PendingAction | null }>(cloud, "pending", { grant: status.grant, trash: true });
+  const { action } = await sendChatGpt<{ action: PendingAction | null }>(cloud, "pending", { grant: status.grant, trash: true, movieUpdate: true });
   if (!action || action.epoch !== cloud.vault.epoch || action.grant !== status.grant) return false;
   const entry = cloud.entries.get(action.target);
   const changes: { payload: Payload; revision: number }[] = [];
@@ -100,11 +100,15 @@ async function applyNextAction(cloud: Cloud, status: ChatGptStatus) {
     else {
       const at = new Date(action.requestedAt).toISOString();
       changes.push({ revision: 0, payload: {
-        ...newPayload("task", action.title), id: action.target, created_at: at, modified_at: at, order: Date.parse(at),
+        ...newPayload("task", action.title), description: action.description ?? "", id: action.target, created_at: at, modified_at: at, order: Date.parse(at),
       } });
     }
   } else if (!entry || entry.remote.deleted || entry.payload.kind !== "task") skipped = true;
-  else if (trash) {
+  else if (action.kind === "movie_update") {
+    if(entry.payload.completed_at || !entry.payload.title.startsWith("🎬 ") || (action.title !== undefined && !action.title.startsWith("🎬 "))) skipped=true;
+    else changes.push({revision:entry.remote.revision,payload:{...entry.payload,
+      title:action.title??entry.payload.title,description:action.description??entry.payload.description,modified_at:new Date(action.requestedAt).toISOString()}});
+  } else if (trash) {
     if (entry.payload.completed_at) skipped = true;
     else changes.push({ payload: entry.payload, revision: entry.remote.revision });
   } else if (!entry.payload.completed_at) {

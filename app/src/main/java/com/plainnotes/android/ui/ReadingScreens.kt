@@ -7,6 +7,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -25,17 +28,18 @@ fun rememberReadingOptions(): Pair<ReadingOptions, (ReadingOptions)->Unit> {
     val context=LocalContext.current
     val prefs=remember { context.getSharedPreferences("reading_display", android.content.Context.MODE_PRIVATE) }
     var options by remember { mutableStateOf(ReadingOptions(prefs.getBoolean("books",true), prefs.getBoolean("movies",false),
-        prefs.getBoolean("reader",true), prefs.getBoolean("inlineBooks",false), prefs.getBoolean("inlineMovies",false))) }
+        prefs.getBoolean("reader",true), prefs.getBoolean("inlineBooks",false), prefs.getBoolean("inlineMovies",false), prefs.getBoolean("recentCompleted",true))) }
     return options to { next ->
         options=next
         prefs.edit().putBoolean("books",next.books).putBoolean("movies",next.movies).putBoolean("reader",next.reader)
-            .putBoolean("inlineBooks",next.inlineBooks).putBoolean("inlineMovies",next.inlineMovies).apply()
+            .putBoolean("inlineBooks",next.inlineBooks).putBoolean("inlineMovies",next.inlineMovies).putBoolean("recentCompleted",next.recentCompleted).apply()
     }
 }
 
 @Composable
 fun ReadingSettings(options: ReadingOptions, update: (ReadingOptions)->Unit) {
     listOf(
+        Triple("Show 10 most recent completed items",options.recentCompleted,options.copy(recentCompleted=!options.recentCompleted)),
         Triple("To-do reading summary",options.books,options.copy(books=!options.books)),
         Triple("To-do movie summary",options.movies,options.copy(movies=!options.movies)),
         Triple("E-reader reading summary",options.reader,options.copy(reader=!options.reader)),
@@ -51,10 +55,16 @@ fun ReadingSettings(options: ReadingOptions, update: (ReadingOptions)->Unit) {
 @Composable
 fun readingEntries(state: PlainNotesUiState, model: PlainNotesViewModel): List<ReadingEntry> {
     val documents=state.notes.filter { it.title.startsWith(BOOK_PREFIX) }
-    val entries by produceState(emptyList<ReadingEntry>(), documents, model) {
-        value=documents.mapNotNull { d -> model.loadNote(d.id)?.let { ReadingEntry(it,ReadingRecord.decode(it.body)) } }
+    return key(model) {
+        val entries by produceState(emptyList<ReadingEntry>(), documents, state.readingRefresh) {
+            value=documents.mapNotNull { d ->
+                try { model.loadReadingNote(d.id)?.let { ReadingEntry(it,ReadingRecord.decode(it.body)) } }
+                catch(e:kotlinx.coroutines.CancellationException) { throw e }
+                catch(e:Exception) { null }
+            }
+        }
+        entries
     }
-    return entries
 }
 
 @Composable
@@ -75,27 +85,32 @@ fun ReadingSummary(entries: List<ReadingEntry>, onOpen: ()->Unit) {
 }
 
 @Composable
-fun BookList(entries: List<ReadingEntry>, model: PlainNotesViewModel, modifier: Modifier=Modifier) {
+fun BookList(entries: List<ReadingEntry>, model: PlainNotesViewModel, modifier: Modifier=Modifier, viewControls: (@Composable ()->Unit)?=null) {
     var editing by remember { mutableStateOf<ReadingEntry?>(null) }
     var creating by remember { mutableStateOf(false) }
     var finishedOpen by rememberSaveable { mutableStateOf(false) }
     val finished=entries.filter { it.book?.status=="finished" }.sortedByDescending { it.book?.finishedAt }
-    Column(modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal=12.dp), verticalAlignment=Alignment.CenterVertically) {
-            Text("Books", Modifier.weight(1f), style=MaterialTheme.typography.titleMedium)
-            TextButton({creating=true}) { Text("+ Book") }
-        }
-        LazyColumn(Modifier.weight(1f), contentPadding=PaddingValues(12.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+    Box(modifier.fillMaxWidth()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding=PaddingValues(start=12.dp,end=12.dp,top=12.dp,bottom=88.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
             item { Card(Modifier.fillMaxWidth().clickable { finishedOpen=!finishedOpen }) {
                 Text("✓ Finished (${finished.size}) " + if(finishedOpen) "▴" else "▾",Modifier.padding(12.dp))
             } }
             if(finishedOpen) items(finished, key={it.note.id()}) { ReadingCard(it){editing=it} }
+            viewControls?.let { controls -> item(key="reading-view-controls") { controls() } }
             for(status in listOf("reading","paused","queued")) {
-                item { Text(if(status=="reading") "Currently reading" else status.replaceFirstChar { it.uppercase() },style=MaterialTheme.typography.titleSmall) }
                 val group=if(status=="reading") readingOrder(entries) else entries.filter { it.book?.status==status }
-                items(group,key={it.note.id()}) { ReadingCard(it){editing=it} }
+                if(group.isNotEmpty()) {
+                    item { Text(if(status=="reading") "Currently reading" else status.replaceFirstChar { it.uppercase() },style=MaterialTheme.typography.titleSmall) }
+                    items(group,key={it.note.id()}) { ReadingCard(it){editing=it} }
+                }
             }
+            if(entries.isEmpty()) item { Text("Tap + to add a book.",Modifier.padding(12.dp)) }
             items(entries.filter { it.book==null },key={it.note.id()}) { ReadingCard(it){editing=it} }
+        }
+        FloatingActionButton(onClick={creating=true}, containerColor=MaterialTheme.colorScheme.primary,
+            contentColor=MaterialTheme.colorScheme.onPrimary,
+            modifier=Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(16.dp).offset(y=4.dp)) {
+            Icon(Icons.Rounded.Add,"Add book")
         }
     }
     if(creating || editing!=null) BookEditDialog(editing, model) { creating=false;editing=null }
@@ -202,21 +217,24 @@ fun ReadingTodoScreen(state:PlainNotesUiState,viewModel:PlainNotesViewModel,snac
     options:ReadingOptions,entries:List<ReadingEntry>) {
     var view by rememberSaveable { mutableStateOf("Tasks") }
     val holder=rememberSaveableStateHolder()
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            listOf("Tasks","Books","Movies").forEach { name -> FilterChip(selected=view==name,onClick={view=name},label={Text(name)},modifier=Modifier.weight(1f)) }
+    val controls: @Composable () -> Unit = {
+        Row(Modifier.fillMaxWidth().padding(vertical=4.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            listOf("Tasks","Books","Movies").forEach { name ->
+                FilterChip(selected=view==name,onClick={view=name},label={Text(name)},shape=CircleShape)
+            }
         }
         if(view=="Tasks"){
             if(options.books)ReadingSummary(entries){view="Books"}
             if(options.movies)TextButton(onClick={view="Movies"},modifier=Modifier.fillMaxWidth()){Text("🎬 Movies · ${state.todos.count{it.title.startsWith(MOVIE_PREFIX)&&it.completedAt==null}} unwatched ›")}
         }
-        Box(Modifier.weight(1f)) {
-            holder.SaveableStateProvider(view) {
-                if(view=="Books") BookList(entries,viewModel,Modifier.fillMaxSize())
-                else TodoScreen(state,viewModel,snackbar,onNotes,workspaceSettings,onSwitchWorkspace,jumpToOpenRequest,
-                    movieMode=view=="Movies",includeMovies=options.inlineMovies,
-                    inlineBooks=if(view=="Tasks" && options.inlineBooks) entries.filter { it.book?.status != "finished" } else emptyList())
-            }
+    }
+    Box(Modifier.fillMaxSize()) {
+        holder.SaveableStateProvider(view) {
+            if(view=="Books") BookList(entries,viewModel,Modifier.fillMaxSize(),controls)
+            else TodoScreen(state,viewModel,snackbar,onNotes,workspaceSettings,onSwitchWorkspace,jumpToOpenRequest,
+                movieMode=view=="Movies",includeMovies=options.inlineMovies,
+                inlineBooks=if(view=="Tasks" && options.inlineBooks) entries.filter { it.book?.status != "finished" } else emptyList(),
+                showRecentCompleted=options.recentCompleted,viewControls=controls)
         }
     }
 }

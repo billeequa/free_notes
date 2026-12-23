@@ -40,6 +40,7 @@ internal sealed interface TodoListRow {
     data class Task(val item: TodoItem, val folderId: String? = null, val lastInFolder: Boolean = false) : TodoListRow {
         override val key = "task:${folderId ?: "list"}:${item.id}"
     }
+    data object ViewControls : TodoListRow { override val key = "reading-view-controls" }
     data class Folder(val folder: TodoArchiveFolder) : TodoListRow { override val key = "folder:${folder.id}" }
 }
 
@@ -47,6 +48,8 @@ internal fun groupedTodoRows(
     open: List<TodoItem>,
     archive: TodoArchive,
     expanded: List<String>,
+    showRecent: Boolean = true,
+    includeControls: Boolean = false,
 ): List<TodoListRow> = buildList {
     archive.folders.forEach { folder ->
         add(TodoListRow.Folder(folder))
@@ -54,12 +57,15 @@ internal fun groupedTodoRows(
             add(TodoListRow.Task(item, folder.id, lastInFolder = index == folder.items.lastIndex))
         }
     }
-    archive.recent.forEach { add(TodoListRow.Task(it)) }
+    if (showRecent) archive.recent.forEach { add(TodoListRow.Task(it)) }
+    if (includeControls) add(TodoListRow.ViewControls)
     open.forEach { add(TodoListRow.Task(it)) }
 }
 
 /** LazyColumn has one View header before the rows and a no-open message after history. */
 internal fun todoOpenListIndex(rows: List<TodoListRow>): Int {
+    val controls = rows.indexOf(TodoListRow.ViewControls)
+    if (controls >= 0) return if (controls == 0) 0 else controls + 1
     val openIndex = rows.indexOfFirst { it is TodoListRow.Task && it.item.completedAt == null && it.folderId == null }
     return when {
         // Without history, keep the View header fully visible instead of leaving its bottom edge above one card.

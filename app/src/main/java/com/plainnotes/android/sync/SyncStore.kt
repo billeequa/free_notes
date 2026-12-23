@@ -21,7 +21,25 @@ class SyncStore(context: Context, val workspace: Workspace = Workspace.PERSONAL)
         db.execSQL("CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)")
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) { error("Unsupported sync sidecar version; local files remain usable") }
-    private fun Cursor.record() = Record(getString(0),getString(1),getLong(2),if(isNull(3)) null else getString(3),getInt(4)!=0,getString(5),getInt(6)!=0)
+    private fun normalizedRecord(value: String): String =
+        if(value.isEmpty() || value=="{}") value else SyncPayload.canonical(JSONObject(value))
+    private fun Cursor.record() = Record(getString(0),getString(1),getLong(2),if(isNull(3)) null else normalizedRecord(getString(3)),getInt(4)!=0,normalizedRecord(getString(5)),getInt(6)!=0)
+
+    /** Drop only unsubmitted metadata-only operations. Never discard ciphertext that may already be committed. */
+    @Synchronized fun discardMetadataOnlyPending() {
+        val ids=readableDatabase.rawQuery("SELECT id FROM outbox WHERE envelope IS NULL AND id NOT IN(SELECT id FROM conflicts)",null)
+            .use { c -> buildList { while(c.moveToNext()) add(c.getString(0)) } }
+        for(id in ids) {
+            val record=record(id) ?: continue
+            val op=operation(id) ?: continue
+            if(op.envelope==null && record.base!=null && record.content==record.base &&
+                record.deleted==record.baseDeleted && conflict(record.id)==null &&
+                normalizedRecord(op.content)==record.base && op.deleted==record.baseDeleted &&
+                meta("hosted-save:${op.op}").isEmpty()) {
+                writableDatabase.delete("outbox","op=? AND envelope IS NULL",arrayOf(op.op))
+            }
+        }
+    }
     @Synchronized fun taskRecords(): List<Record> = readableDatabase.rawQuery("SELECT local_key,id,revision,base,base_deleted,content,deleted FROM records WHERE local_key LIKE 'task:%'",null).use {c->buildList {while(c.moveToNext())add(c.record())}}
     @Synchronized fun noteRecords(): List<Record> = readableDatabase.rawQuery(
         "SELECT local_key,id,revision,base,base_deleted,'',deleted FROM records WHERE local_key LIKE 'note:%' AND base_deleted=0 AND base IS NOT NULL",
