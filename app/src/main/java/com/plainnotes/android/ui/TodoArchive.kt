@@ -65,7 +65,7 @@ internal fun groupedTodoRows(
 /** LazyColumn has one View header before the rows and a no-open message after history. */
 internal fun todoOpenListIndex(rows: List<TodoListRow>): Int {
     val controls = rows.indexOf(TodoListRow.ViewControls)
-    if (controls >= 0) return if (controls == 0) 0 else controls + 1
+    if (controls >= 0) return controls + 1
     val openIndex = rows.indexOfFirst { it is TodoListRow.Task && it.item.completedAt == null && it.folderId == null }
     return when {
         // Without history, keep the View header fully visible instead of leaving its bottom edge above one card.

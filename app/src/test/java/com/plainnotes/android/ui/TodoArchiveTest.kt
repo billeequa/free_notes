@@ -31,6 +31,16 @@ class TodoArchiveTest {
         assertTrue(hidden.any{it is TodoListRow.Folder})
     }
 
+    @Test fun pillsStayAtTopEvenWithoutCompletedHistory() {
+        val active = TodoItem(title = "🎬 Movie")
+        val emptyArchive = todoArchive(emptyList(), today, zone)
+        val rows = groupedTodoRows(listOf(active), emptyArchive, emptyList(), includeControls = true)
+        assertEquals(TodoListRow.ViewControls, rows.first())
+        assertEquals(1, todoOpenListIndex(rows))
+        val noOpenRows = groupedTodoRows(emptyList(), emptyArchive, emptyList(), includeControls = true)
+        assertEquals(1, todoOpenListIndex(noOpenRows))
+    }
+
     @Test fun yearsThenMonthsAreOldestFirstWithNoCurrentYearFolder() {
         val items = listOf(done("2026-10-09T12:00:00-04:00"), done("2025-07-01T12:00:00-04:00"),
             done("2026-09-01T12:00:00-04:00"), done("2024-07-01T12:00:00-04:00"),

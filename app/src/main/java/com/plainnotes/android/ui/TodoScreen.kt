@@ -141,6 +141,8 @@ fun TodoScreen(
     val openHeightPx by remember(open) {
         derivedStateOf { open.sumOf { openHeights[it.id] ?: 0 } }
     }
+    var controlsHeightPx by remember { mutableIntStateOf(0) }
+    var inlineBooksHeightPx by remember { mutableIntStateOf(0) }
     var revealedId by remember { mutableStateOf<String?>(null) }
     var checkboxConfirmId by remember { mutableStateOf<String?>(null) }
     var positioned by rememberSaveable { mutableStateOf(false) }
@@ -162,8 +164,9 @@ fun TodoScreen(
                 positioned = true
             }
         } else if (state.todosLoaded && !positioned) {
-            val index = if (filter == "All" || filter == "Normal") todoOpenListIndex(rows) else 0
-            listState.scrollToItem(index, scrollOffset = if (index > 0 && open.isNotEmpty()) activeScrollOffset else 0)
+            val hasControls = rows.any { it is TodoListRow.ViewControls }
+            val index = if (filter == "All" || filter == "Normal" || hasControls) todoOpenListIndex(rows) else 0
+            listState.scrollToItem(index, scrollOffset = if (index > 0 && (open.isNotEmpty() || hasControls)) activeScrollOffset else 0)
             positioned = true
         }
     }
@@ -211,11 +214,14 @@ fun TodoScreen(
             else -> BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
             val viewportHeight = maxHeight
             val knownOpenHeight = with(LocalDensity.current) { openHeightPx.toDp() }
+            val knownControlsHeight = with(LocalDensity.current) { controlsHeightPx.toDp() }
+            val knownInlineBooksHeight = with(LocalDensity.current) { if (inlineBooks.isNotEmpty()) inlineBooksHeightPx.toDp() else 0.dp }
             val folderContainer = completedFolderContainer(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.primary)
             val completedText = MaterialTheme.colorScheme.onSurfaceVariant
+            val latestOnNotes by rememberUpdatedState(onNotes)
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize().pointerInput(onNotes) {
+                modifier = Modifier.fillMaxSize().pointerInput(movieMode) {
                     var distance = 0f
                     var startedWithReveal = false
                     detectHorizontalDragGestures(
@@ -225,7 +231,7 @@ fun TodoScreen(
                         },
                         onDragEnd = {
                             if (startedWithReveal) { revealedId = null; checkboxConfirmId = null }
-                            else if (distance > 56.dp.toPx()) onNotes()
+                            else if (distance > 56.dp.toPx()) latestOnNotes()
                         },
                         onHorizontalDrag = { change, amount -> change.consume(); distance += amount },
                     )
@@ -267,7 +273,9 @@ fun TodoScreen(
                 }
                 items(rows, key = { it.key }, contentType = { it::class }) { row ->
                     when (row) {
-                        TodoListRow.ViewControls -> Column(Modifier.fillMaxWidth().padding(horizontal=8.dp, vertical=4.dp)) { viewControls?.invoke() }
+                        TodoListRow.ViewControls -> Column(
+                            Modifier.fillMaxWidth().padding(horizontal = 8.dp).onSizeChanged { controlsHeightPx = it.height }
+                        ) { viewControls?.invoke() }
                         is TodoListRow.Folder -> {
                             val folder = row.folder
                             val expanded = folder.id in expandedFolders
@@ -321,7 +329,7 @@ fun TodoScreen(
                                 .padding(start = 8.dp, end = 8.dp, top = 4.dp,
                                     bottom = if (row.lastInFolder) 12.dp else 4.dp)
                             else Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp,
-                                top = if ((filter == "Normal" || filter == "All") && completed.isNotEmpty() &&
+                                top = if (viewControls == null && (filter == "Normal" || filter == "All") && completed.isNotEmpty() &&
                                     !done && item.id == open.firstOrNull()?.id) 8.dp else 0.dp,
                                 bottom = 8.dp)
                             val cardContainer = flagColors?.container ?: MaterialTheme.colorScheme.surfaceContainerHighest
@@ -343,6 +351,7 @@ fun TodoScreen(
                                             .background(Color(0xFF208447), RoundedCornerShape(12.dp)),
                                     ) { Icon(Icons.Rounded.Check, "Confirm completion: ${item.title}", tint = Color.White) }
                                     Card(Modifier.fillMaxWidth().graphicsLayer { translationX = offset }.todoGestures(
+                                        gestureKey = row.key,
                                         onTap = {
                                             if (revealed) revealedId = null
                                             else if (checkboxPending) checkboxConfirmId = null
@@ -362,7 +371,7 @@ fun TodoScreen(
                                             if (gestureStartedWithReveal) {
                                                 revealedId = null
                                                 checkboxConfirmId = null
-                                            } else if (distance >= revealWidth) { revealedId = null; onNotes() }
+                                            } else if (distance >= revealWidth) { revealedId = null; latestOnNotes() }
                                             else if (!done && (dragOffset ?: 0f) <= -revealWidth / 2) revealedId = item.id
                                             else revealedId = null
                                             dragOffset = null
@@ -479,16 +488,24 @@ fun TodoScreen(
                     }
                 }
                 if (inlineBooks.isNotEmpty()) item(key = "inline-books") {
-                    InlineReadingCards(inlineBooks, viewModel)
+                    Box(Modifier.onSizeChanged { inlineBooksHeightPx = it.height }) {
+                        InlineReadingCards(inlineBooks, viewModel)
+                    }
                 }
                 if (filter == "All" || filter == "Normal") {
                     if (open.isEmpty() && rows.isNotEmpty()) item(key = "open-empty") {
-                        Text("No open tasks. Scroll up for completed tasks.", Modifier.padding(16.dp))
+                        Text(
+                            if (movieMode) "No open movies. Scroll up for watched movies." else "No open tasks. Scroll up for completed tasks.",
+                            Modifier.padding(16.dp),
+                        )
                     }
-                    if (open.isNotEmpty()) item(key = "normal-space") {
-                        Spacer(Modifier.height((viewportHeight - knownOpenHeight - 88.dp - (open.size * 8).dp)
+                    if (open.isNotEmpty() || viewControls != null) item(key = "normal-space") {
+                        val openSectionHeight = if (open.isNotEmpty()) knownOpenHeight + (open.size * 8).dp else 56.dp
+                        Spacer(Modifier.height((viewportHeight - knownControlsHeight - openSectionHeight - knownInlineBooksHeight - 88.dp)
                             .coerceAtLeast(0.dp)))
                     }
+                } else if (viewControls != null) item(key = "filter-space") {
+                    Spacer(Modifier.height((viewportHeight - knownControlsHeight - 88.dp).coerceAtLeast(0.dp)))
                 }
             }
             }
@@ -604,7 +621,7 @@ private fun TodoEditDialog(
                     Row(Modifier.fillMaxWidth().toggleable(movie, enabled = !saving, role = Role.Checkbox) { movie = it },
                         verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(movie, onCheckedChange = null, enabled = !saving)
-                        Text("🎬 Movie", Modifier.padding(start = 12.dp))
+                        Text("Movie 🎬", Modifier.padding(start = 12.dp, top = 12.dp, bottom = 12.dp))
                     }
                     TodoFlag.entries.forEach { flag ->
                         Row(
@@ -649,6 +666,7 @@ private fun todoTimestamp(time: OffsetDateTime): String = time.atZoneSameInstant
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Modifier.todoGestures(
+    gestureKey: Any,
     onTap: () -> Unit, onMenu: () -> Unit,
     onDragStart: () -> Unit, onDrag: (Float) -> Unit,
     onDragEnd: (Float) -> Unit, onDragCancel: () -> Unit,
@@ -658,7 +676,7 @@ private fun Modifier.todoGestures(
     val end by rememberUpdatedState(onDragEnd)
     val cancel by rememberUpdatedState(onDragCancel)
     return combinedClickable(onClick = onTap, onLongClick = onMenu)
-        .pointerInput(Unit) {
+        .pointerInput(gestureKey) {
             var distance = 0f
             detectHorizontalDragGestures(
                 onDragStart = { distance = 0f; start() },

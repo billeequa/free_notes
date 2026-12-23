@@ -351,12 +351,12 @@ private fun PlainNotesAppContent(
                     workspaceSettings = workspaceSettings,
                     onSwitchWorkspace = onSwitchWorkspace,
                     jumpToOpenRequest = jumpToOpenRequest,
-                    onNotes = { scope.launch { pagerState.animateScrollToPage(notesPage) } },
+                    onNotes = { scope.launch { pagerState.animateScrollToPage(previousHomePage(pages, HomePage.TODOS)) } },
                     options = readingOptions, entries = readingRecords,
                 )
                 else ReaderLibraryScreen(onSettings = { currentScreenName = AppScreen.Settings.name },
                     active = pagerState.currentPage == page, scrollToTopRequest = booksTopRequest,
-                    readingSummary = { if(readingOptions.reader) ReadingSummary(readingRecords){readerReadingOpen=true} })
+                    readingSummary = { if(readingOptions.reader) ReadingSummary(readingRecords, Modifier.padding(bottom = 8.dp)){readerReadingOpen=true} })
                 }
     
                 }
