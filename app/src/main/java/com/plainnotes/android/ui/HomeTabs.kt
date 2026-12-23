@@ -26,6 +26,11 @@ internal enum class HomePage(val label: String) {
 internal fun homePages(showReader: Boolean, workMode: Boolean = false): List<HomePage> =
     if (workMode) listOf(HomePage.NOTES, HomePage.TODOS) else HomePage.entries.filter { showReader || it != HomePage.EBOOKS }
 
+internal fun previousHomePage(pages: List<HomePage>, current: HomePage): Int {
+    val index = pages.indexOf(current)
+    return if (index > 0) index - 1 else 0
+}
+
 @Composable
 internal fun HomeTabs(selectedIndex: Int, pages: List<HomePage>, onPage: (Int) -> Unit) {
     val latestOnPage by rememberUpdatedState(onPage)

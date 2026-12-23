@@ -239,7 +239,9 @@ private fun PlainNotesAppContent(
             }
         }
 
-        PatchNotesPopup()
+        var patchNotesVisible by remember { mutableStateOf(false) }
+        PatchNotesPopup(onVisibleChanged = { patchNotesVisible = it })
+        StartupUpdateCheck(enabled = uiState.isStorageConfigured && !patchNotesVisible)
         uiState.doubleXPromptDate?.let { date ->
             AlertDialog(onDismissRequest = viewModel::declineDoubleXPrompt,
                 title = { Text("Double X Day?") },
@@ -351,12 +353,12 @@ private fun PlainNotesAppContent(
                     workspaceSettings = workspaceSettings,
                     onSwitchWorkspace = onSwitchWorkspace,
                     jumpToOpenRequest = jumpToOpenRequest,
-                    onNotes = { scope.launch { pagerState.animateScrollToPage(notesPage) } },
+                    onNotes = { scope.launch { pagerState.animateScrollToPage(previousHomePage(pages, HomePage.TODOS)) } },
                     options = readingOptions, entries = readingRecords,
                 )
                 else ReaderLibraryScreen(onSettings = { currentScreenName = AppScreen.Settings.name },
                     active = pagerState.currentPage == page, scrollToTopRequest = booksTopRequest,
-                    readingSummary = { if(readingOptions.reader) ReadingSummary(readingRecords){readerReadingOpen=true} })
+                    readingSummary = { if(readingOptions.reader) ReadingSummary(readingRecords, Modifier.padding(bottom = 8.dp)){readerReadingOpen=true} })
                 }
     
                 }
@@ -1420,11 +1422,13 @@ private fun shortDateTime(value: OffsetDateTime): String {
 
 
 @Composable
-private fun PatchNotesPopup() {
+private fun PatchNotesPopup(onVisibleChanged: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
     val preferences = remember { context.getSharedPreferences("release-notes", android.content.Context.MODE_PRIVATE) }
     val version = com.plainnotes.android.BuildConfig.VERSION_CODE
-    var visible by remember { mutableStateOf(preferences.getInt("seen-version", 0) < version) }
+    val notes = remember { com.plainnotes.android.update.parsePatchNotes(com.plainnotes.android.BuildConfig.RELEASE_NOTES) }
+    var visible by remember { mutableStateOf(preferences.getInt("seen-version", 0) < version && notes.isNotEmpty()) }
+    LaunchedEffect(visible) { onVisibleChanged(visible) }
     fun dismiss() {
         preferences.edit().putInt("seen-version", version).apply()
         visible = false
@@ -1432,10 +1436,8 @@ private fun PatchNotesPopup() {
     if (visible) AlertDialog(
         onDismissRequest = { dismiss() },
         title = { Text("What's new in ${com.plainnotes.android.BuildConfig.VERSION_NAME}") },
-        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Repeating tasks have a green badge before the title. Their card color reflects the repeat setting and any other tags. Edit a task to find 🔁 below its description.")
-            Text("Each theme button previews its colors across the whole button. App and reader font choices show Aa samples at each size.")
-            Text("Check for updates stays the same size while it runs.")
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            notes.forEach { item -> Text("• $item") }
         } },
         confirmButton = { TextButton(onClick = { dismiss() }) { Text("Got it") } },
     )
