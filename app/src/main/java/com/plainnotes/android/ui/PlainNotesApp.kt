@@ -358,7 +358,7 @@ private fun PlainNotesAppContent(
                 )
                 else ReaderLibraryScreen(onSettings = { currentScreenName = AppScreen.Settings.name },
                     active = pagerState.currentPage == page, scrollToTopRequest = booksTopRequest,
-                    readingSummary = { if(readingOptions.reader) ReadingSummary(readingRecords, Modifier.padding(bottom = 8.dp)){readerReadingOpen=true} })
+                    readingSummary = if (readingOptions.reader) ({ ReadingSummary(readingRecords) { readerReadingOpen = true } }) else null)
                 }
     
                 }

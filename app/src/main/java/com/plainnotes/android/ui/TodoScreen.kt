@@ -133,10 +133,17 @@ fun TodoScreen(
             items.drop(boundary).forEach { add(TodoListRow.Task(it)) }
         } else items.map { TodoListRow.Task(it) }
     }
-    val listState = rememberLazyListState()
-    // LazyColumn's 16-dp top padding otherwise exposes the previous card above the target.
-    // Cancel that inset: the first active row's 8-dp top gap is half the 16-dp history gap.
     val activeScrollOffset = with(LocalDensity.current) { 16.dp.roundToPx() }
+    val preferOpenTasks = !movieMode
+    val defaultScrollIndex = if (filter == "All" || filter == "Normal" || rows.any { it is TodoListRow.ViewControls }) {
+        todoOpenListIndex(rows, preferOpenTasks = preferOpenTasks)
+    } else 0
+    val listState = key(state.todosLoaded) {
+        rememberLazyListState(
+            initialFirstVisibleItemIndex = if (state.todosLoaded) defaultScrollIndex else 0,
+            initialFirstVisibleItemScrollOffset = if (state.todosLoaded && defaultScrollIndex > 0) activeScrollOffset else 0,
+        )
+    }
     val openHeights = remember { mutableStateMapOf<String, Int>() }
     val openHeightPx by remember(open) {
         derivedStateOf { open.sumOf { openHeights[it.id] ?: 0 } }
@@ -145,7 +152,7 @@ fun TodoScreen(
     var inlineBooksHeightPx by remember { mutableIntStateOf(0) }
     var revealedId by remember { mutableStateOf<String?>(null) }
     var checkboxConfirmId by remember { mutableStateOf<String?>(null) }
-    var positioned by rememberSaveable { mutableStateOf(false) }
+    var positioned by remember(state.todosLoaded) { mutableStateOf(state.todosLoaded) }
     var filterMenu by remember { mutableStateOf(false) }
     var menuId by remember { mutableStateOf<String?>(null) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -165,7 +172,7 @@ fun TodoScreen(
             }
         } else if (state.todosLoaded && !positioned) {
             val hasControls = rows.any { it is TodoListRow.ViewControls }
-            val index = if (filter == "All" || filter == "Normal" || hasControls) todoOpenListIndex(rows) else 0
+            val index = if (filter == "All" || filter == "Normal" || hasControls) todoOpenListIndex(rows, preferOpenTasks = preferOpenTasks) else 0
             listState.scrollToItem(index, scrollOffset = if (index > 0 && (open.isNotEmpty() || hasControls)) activeScrollOffset else 0)
             positioned = true
         }
@@ -181,7 +188,7 @@ fun TodoScreen(
             positioned = false
             filter = "Normal"
         } else {
-            val index = todoOpenListIndex(rows)
+            val index = todoOpenListIndex(rows, preferOpenTasks = preferOpenTasks)
             scope.launch { listState.animateScrollToItem(index, scrollOffset = if (index > 0) activeScrollOffset else 0) }
         }
     }
@@ -329,8 +336,8 @@ fun TodoScreen(
                                 .padding(start = 8.dp, end = 8.dp, top = 4.dp,
                                     bottom = if (row.lastInFolder) 12.dp else 4.dp)
                             else Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp,
-                                top = if (viewControls == null && (filter == "Normal" || filter == "All") && completed.isNotEmpty() &&
-                                    !done && item.id == open.firstOrNull()?.id) 8.dp else 0.dp,
+                                top = if ((filter == "Normal" || filter == "All") && !done && item.id == open.firstOrNull()?.id &&
+                                    (preferOpenTasks || (viewControls == null && completed.isNotEmpty()))) 8.dp else 0.dp,
                                 bottom = 8.dp)
                             val cardContainer = flagColors?.container ?: MaterialTheme.colorScheme.surfaceContainerHighest
                             Box(rowModifier) {
@@ -501,7 +508,8 @@ fun TodoScreen(
                     }
                     if (open.isNotEmpty() || viewControls != null) item(key = "normal-space") {
                         val openSectionHeight = if (open.isNotEmpty()) knownOpenHeight + (open.size * 8).dp else 56.dp
-                        Spacer(Modifier.height((viewportHeight - knownControlsHeight - openSectionHeight - knownInlineBooksHeight - 88.dp)
+                        val controlsInViewport = if (preferOpenTasks && open.isNotEmpty()) 0.dp else knownControlsHeight
+                        Spacer(Modifier.height((viewportHeight - controlsInViewport - openSectionHeight - knownInlineBooksHeight - 88.dp)
                             .coerceAtLeast(0.dp)))
                     }
                 } else if (viewControls != null) item(key = "filter-space") {

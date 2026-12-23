@@ -37,8 +37,10 @@ class TodoArchiveTest {
         val rows = groupedTodoRows(listOf(active), emptyArchive, emptyList(), includeControls = true)
         assertEquals(TodoListRow.ViewControls, rows.first())
         assertEquals(1, todoOpenListIndex(rows))
+        assertEquals(2, todoOpenListIndex(rows, preferOpenTasks = true))
         val noOpenRows = groupedTodoRows(emptyList(), emptyArchive, emptyList(), includeControls = true)
         assertEquals(1, todoOpenListIndex(noOpenRows))
+        assertEquals(1, todoOpenListIndex(noOpenRows, preferOpenTasks = true))
     }
 
     @Test fun yearsThenMonthsAreOldestFirstWithNoCurrentYearFolder() {
