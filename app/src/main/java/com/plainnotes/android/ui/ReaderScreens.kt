@@ -23,7 +23,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -43,19 +45,28 @@ import androidx.compose.ui.platform.LocalDensity
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ReaderLibraryScreen(onSettings: () -> Unit, active: Boolean = true, scrollToTopRequest: Int = 0, readingSummary: @Composable () -> Unit = {}) {
+fun ReaderLibraryScreen(onSettings: () -> Unit, active: Boolean = true, scrollToTopRequest: Int = 0, readingSummary: (@Composable () -> Unit)? = null) {
     val context = LocalContext.current
     val model: ReaderLibraryViewModel = viewModel()
     val state by model.state.collectAsStateWithLifecycle()
     val books = state.books
     val loading = state.loading
     val error = state.error
-    val listState = rememberLazyListState()
+    val startIndex = if (readingSummary != null) 1 else 0
+    val topPaddingPx = with(LocalDensity.current) { 16.dp.roundToPx() }
+    val listState = key(readingSummary != null) {
+        rememberLazyListState(
+            initialFirstVisibleItemIndex = startIndex,
+            initialFirstVisibleItemScrollOffset = if (readingSummary != null) topPaddingPx else 0,
+        )
+    }
     var editing by remember { mutableStateOf<BookEntry?>(null) }
     var consumedTopRequest by rememberSaveable { mutableIntStateOf(0) }
+    val itemHeights = remember { mutableStateMapOf<String, Int>() }
+    val visibleHeightPx by remember { derivedStateOf { itemHeights.values.sum() } }
     LaunchedEffect(scrollToTopRequest, loading, books.isNotEmpty()) {
-        if (scrollToTopRequest != consumedTopRequest && !loading && books.isNotEmpty()) {
-            listState.scrollToItem(0)
+        if (scrollToTopRequest != consumedTopRequest && !loading) {
+            listState.scrollToItem(startIndex, scrollOffset = if (readingSummary != null) topPaddingPx else 0)
             consumedTopRequest = scrollToTopRequest
         }
     }
@@ -77,55 +88,95 @@ fun ReaderLibraryScreen(onSettings: () -> Unit, active: Boolean = true, scrollTo
         if (uri != null) model.addFolder(uri)
     }
     LaunchedEffect(active) { if (active) model.load() }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(16.dp)) {
-        readingSummary()
-        if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error)
+    LaunchedEffect(books) {
+        val valid = buildSet {
+            add("library-controls")
+            books.forEach { add(it.uri.toString()) }
+        }
+        itemHeights.keys.retainAll(valid)
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        val viewportHeight = maxHeight
+        val knownVisibleHeight = with(LocalDensity.current) { visibleHeightPx.toDp() }
+        val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         when {
-            loading -> { ReaderLibraryHeader(loading) { model.load(force = true) }; CircularProgressIndicator() }
-            books.isEmpty() -> Box(Modifier.fillMaxSize()) {
+            loading -> Column(Modifier.fillMaxSize().padding(16.dp)) {
                 ReaderLibraryHeader(loading) { model.load(force = true) }
-                Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("No EPUBs found in your books folders.")
-                    Button(onClick = { picker.launch(null) }) { Text("Add Books Folder") }
-                    TextButton(onClick = onSettings) { Text("Open Settings") }
-                }
+                if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error)
+                CircularProgressIndicator()
             }
             else -> LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier.fillMaxSize(),
                 state = listState,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
+                verticalArrangement = Arrangement.Top,
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp + bottomInset),
             ) {
-                item(key = "library-controls") { ReaderLibraryHeader(loading) { model.load(force = true) } }
-                items(books, key = { it.uri.toString() }) { book ->
-                    Card(Modifier.fillMaxWidth().combinedClickable(
-                        onLongClickLabel = "Rename or edit book details",
-                        onLongClick = { editing = book },
-                        onClick = {
-                            context.startActivity(Intent(context, EpubReaderActivity::class.java)
-                                .putExtra("book_uri", book.uri.toString()).putExtra("book_display_title", book.displayTitle))
-                        })) {
-                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            val density = LocalDensity.current
-                            val width = with(density) { 60.dp.roundToPx() }
-                            val height = with(density) { 90.dp.roundToPx() }
-                            val cover by produceState<Bitmap?>(null, book.coverPath, width, height) {
-                                value = withContext(Dispatchers.IO) {
-                                    book.coverPath?.let { CoverThumbnails.load(it, width, height) }
+                if (readingSummary != null) {
+                    item(key = "reading-summary") {
+                        Box(Modifier.fillMaxWidth().padding(bottom = 12.dp)) { readingSummary() }
+                    }
+                }
+                item(key = "library-controls") {
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .padding(top = if (readingSummary != null) 12.dp else 0.dp, bottom = 12.dp)
+                            .onSizeChanged { itemHeights["library-controls"] = it.height },
+                    ) {
+                        ReaderLibraryHeader(loading) { model.load(force = true) }
+                        if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                if (books.isEmpty()) {
+                    item(key = "empty-library") {
+                        Box(Modifier.fillMaxWidth().height((viewportHeight - 120.dp).coerceAtLeast(240.dp)), contentAlignment = Alignment.Center) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("No EPUBs found in your books folders.")
+                                Button(onClick = { picker.launch(null) }) { Text("Add Books Folder") }
+                                TextButton(onClick = onSettings) { Text("Open Settings") }
+                            }
+                        }
+                    }
+                } else {
+                    items(books, key = { it.uri.toString() }) { book ->
+                        Card(
+                            Modifier.fillMaxWidth()
+                                .padding(bottom = 12.dp)
+                                .onSizeChanged { itemHeights[book.uri.toString()] = it.height }
+                                .combinedClickable(
+                                    onLongClickLabel = "Rename or edit book details",
+                                    onLongClick = { editing = book },
+                                    onClick = {
+                                        context.startActivity(Intent(context, EpubReaderActivity::class.java)
+                                            .putExtra("book_uri", book.uri.toString()).putExtra("book_display_title", book.displayTitle))
+                                    },
+                                ),
+                        ) {
+                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                val density = LocalDensity.current
+                                val width = with(density) { 60.dp.roundToPx() }
+                                val height = with(density) { 90.dp.roundToPx() }
+                                val cover by produceState<Bitmap?>(null, book.coverPath, width, height) {
+                                    value = withContext(Dispatchers.IO) {
+                                        book.coverPath?.let { CoverThumbnails.load(it, width, height) }
+                                    }
+                                }
+                                if (cover != null) Image(cover!!.asImageBitmap(), book.displayTitle, Modifier.size(width = 60.dp, height = 90.dp))
+                                else if (book.coverPath != null) Spacer(Modifier.size(width = 60.dp, height = 90.dp))
+                                Column(Modifier.padding(start = 12.dp)) {
+                                    Text(book.displayTitle, style = MaterialTheme.typography.titleMedium)
+                                    if (book.author.isNotBlank()) Text(book.author)
+                                    val lastRead = if (book.lastRead == 0L) "Not started" else {
+                                        val date = Instant.ofEpochMilli(book.lastRead).atZone(ZoneId.systemDefault())
+                                        "${(book.progress * 100).toInt()}% read · Last read ${date.format(DateTimeFormatter.ofPattern("MMM d, h:mm a"))}"
+                                    }
+                                    Text(lastRead, style = MaterialTheme.typography.labelMedium)
                                 }
                             }
-                            if (cover != null) Image(cover!!.asImageBitmap(), book.displayTitle, Modifier.size(width = 60.dp, height = 90.dp))
-                            else if (book.coverPath != null) Spacer(Modifier.size(width = 60.dp, height = 90.dp))
-                            Column(Modifier.padding(start = 12.dp)) {
-                                Text(book.displayTitle, style = MaterialTheme.typography.titleMedium)
-                                if (book.author.isNotBlank()) Text(book.author)
-                                val lastRead = if (book.lastRead == 0L) "Not started" else {
-                                    val date = Instant.ofEpochMilli(book.lastRead).atZone(ZoneId.systemDefault())
-                                    "${(book.progress * 100).toInt()}% read · Last read ${date.format(DateTimeFormatter.ofPattern("MMM d, h:mm a"))}"
-                                }
-                                Text(lastRead,
-                                    style = MaterialTheme.typography.labelMedium)
-                            }
+                        }
+                    }
+                    if (readingSummary != null) {
+                        item(key = "library-space") {
+                            Spacer(Modifier.height((viewportHeight - knownVisibleHeight - 16.dp).coerceAtLeast(0.dp)))
                         }
                     }
                 }
@@ -144,7 +195,7 @@ private fun ReaderLibraryHeader(loading: Boolean, onRefresh: () -> Unit) {
     var fontSettings by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Text("E Reader", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        Text("E-Reader", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         FilledTonalButton(onClick = { fontSettings = true }) { Text("Aa") }
         FilledTonalButton(onClick = onRefresh, enabled = !loading) { Text("Refresh") }
     }

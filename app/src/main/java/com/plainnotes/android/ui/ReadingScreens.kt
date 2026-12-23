@@ -1,6 +1,7 @@
 package com.plainnotes.android.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
@@ -20,7 +21,6 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -39,9 +39,11 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.plainnotes.android.data.*
 import com.plainnotes.android.model.EditableNote
@@ -168,28 +170,24 @@ fun BookList(
     var progressEditing by remember { mutableStateOf<ReadingEntry?>(null) }
     var creating by remember { mutableStateOf(false) }
     var finishedOpen by rememberSaveable { mutableStateOf(false) }
-    var positioned by rememberSaveable { mutableStateOf(false) }
     val finished = remember(entries) { entries.filter { it.book?.status == "finished" }.sortedByDescending { it.book?.finishedAt } }
-    val listState = rememberLazyListState()
     val activeScrollOffset = with(LocalDensity.current) { 16.dp.roundToPx() }
     val controlsIndex = if (viewControls != null) (if (finishedOpen) 1 + finished.size else 1) else 0
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = controlsIndex,
+        initialFirstVisibleItemScrollOffset = if (viewControls != null) activeScrollOffset else 0,
+    )
     val itemHeights = remember { mutableStateMapOf<String, Int>() }
     val activeHeightsPx by remember { derivedStateOf { itemHeights.values.sum() } }
     val latestOnPreviousTab by rememberUpdatedState(onPreviousTab)
 
-    LaunchedEffect(viewControls != null) {
-        if (viewControls != null && !positioned) {
-            listState.scrollToItem(controlsIndex, scrollOffset = activeScrollOffset)
-            positioned = true
-        }
-    }
     LaunchedEffect(jumpToOpenRequest) {
         if (jumpToOpenRequest > 0 && viewControls != null) {
             listState.animateScrollToItem(controlsIndex, scrollOffset = activeScrollOffset)
         }
     }
 
-    BoxWithConstraints(modifier.fillMaxWidth()) {
+    BoxWithConstraints(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
         val viewportHeight = maxHeight
         val knownActiveHeight = with(LocalDensity.current) { activeHeightsPx.toDp() }
         val swipeModifier = if (latestOnPreviousTab != null) {
@@ -238,8 +236,13 @@ fun BookList(
                 }
             }
             if (finishedOpen) {
-                items(finished, key = { "finished:${it.note.id()}" }) {
-                    ReadingCard(it, Modifier.padding(bottom = 8.dp)) { editing = it }
+                items(finished, key = { "finished:${it.note.id()}" }) { entry ->
+                    ReadingCard(
+                        entry = entry,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                        onQuickProgress = { progressEditing = entry },
+                        open = { editing = entry },
+                    )
                 }
             }
             viewControls?.let { controls ->
@@ -265,7 +268,7 @@ fun BookList(
                         modifier = Modifier
                             .padding(bottom = 8.dp)
                             .onSizeChanged { itemHeights["book:${entry.note.id()}"] = it.height },
-                        onQuickProgress = if (status == "reading") ({ progressEditing = entry }) else null,
+                        onQuickProgress = { progressEditing = entry },
                         open = { editing = entry },
                     )
                 }
@@ -318,7 +321,7 @@ private fun ReadingCard(
     open: () -> Unit,
 ) {
     val b = entry.book
-    val quickProgress = onQuickProgress != null && b?.status == "reading"
+    val quickProgress = onQuickProgress != null && b != null
     Card(
         modifier = modifier.fillMaxWidth().clickable(onClick = if (quickProgress) onQuickProgress!! else open),
         shape = RoundedCornerShape(12.dp),
@@ -382,7 +385,11 @@ private fun BookProgressDialog(entry: ReadingEntry, model: PlainNotesViewModel, 
         saving = true
         scope.launch {
             try {
-                val body = b.updatedFrom(original).encode()
+                val progressChanged = listOf(b.page, b.percent, b.location) != listOf(original.page, original.percent, original.location)
+                val target = if (b.status != "finished" && progressChanged && (b.status == "queued" || b.status == "paused")) {
+                    b.copy(status = "reading")
+                } else b
+                val body = target.updatedFrom(original).encode()
                 val result = model.saveNote(entry.note.copy(body = body))
                 if (result != null) {
                     com.plainnotes.android.sync.SyncRuntime.editing.remove(result.documentUri.toString())
@@ -393,29 +400,34 @@ private fun BookProgressDialog(entry: ReadingEntry, model: PlainNotesViewModel, 
             }
         }
     }
-    AlertDialog(
+    Dialog(
         onDismissRequest = { if (!saving) close() },
-        modifier = Modifier.fillMaxWidth(0.92f).widthIn(max = 520.dp),
         properties = DialogProperties(usePlatformDefaultWidth = false),
-        title = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Update progress")
-                Text(
-                    entry.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontStyle = FontStyle.Italic,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(0.92f).widthIn(max = 520.dp),
+            shape = AlertDialogDefaults.shape,
+            color = AlertDialogDefaults.containerColor,
+            tonalElevation = AlertDialogDefaults.TonalElevation,
+        ) {
+            Column(
+                Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 12.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 LaunchedEffect(Unit) {
                     withFrameNanos { }
                     pageFocus.requestFocus()
                 }
+                Text(
+                    text = buildAnnotatedString {
+                        append("Update progress: ")
+                        withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(entry.title) }
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 OutlinedTextField(
                     value = b.page,
                     onValueChange = { b = b.copy(page = it.filter(Char::isDigit)) },
@@ -423,16 +435,6 @@ private fun BookProgressDialog(entry: ReadingEntry, model: PlainNotesViewModel, 
                     singleLine = true,
                     enabled = !saving,
                     modifier = Modifier.fillMaxWidth().focusRequester(pageFocus),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { save() }),
-                )
-                OutlinedTextField(
-                    value = b.total,
-                    onValueChange = { b = b.copy(total = it.filter(Char::isDigit)) },
-                    label = { Text("Total pages") },
-                    singleLine = true,
-                    enabled = !saving,
-                    modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { save() }),
                 )
@@ -462,22 +464,16 @@ private fun BookProgressDialog(entry: ReadingEntry, model: PlainNotesViewModel, 
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Checkbox(b.status == "finished", onCheckedChange = null, enabled = !saving)
-                    Text("Mark as finished", Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp))
+                    Text("Mark as finished", Modifier.padding(start = 10.dp))
                 }
                 if (failed) Text("Unable to save; your changes are still here.", color = MaterialTheme.colorScheme.error)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(enabled = !saving, onClick = { close() }) { Text("Cancel") }
+                    TextButton(enabled = !saving, onClick = { save() }) { Text(if (saving) "Saving…" else "Save") }
+                }
             }
-        },
-        confirmButton = {
-            TextButton(enabled = !saving, onClick = { save() }) {
-                Text(if (saving) "Saving…" else "Save")
-            }
-        },
-        dismissButton = {
-            TextButton(enabled = !saving, onClick = { close() }) {
-                Text("Cancel")
-            }
-        },
-    )
+        }
+    }
 }
 
 @Composable
@@ -636,67 +632,78 @@ fun ReadingTodoScreen(
     entries: List<ReadingEntry>,
 ) {
     var view by rememberSaveable { mutableStateOf("Tasks") }
-    val holder = rememberSaveableStateHolder()
     val pills: @Composable () -> Unit = {
         Row(
             Modifier.fillMaxWidth().padding(vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             listOf("Tasks", "Books", "Movies").forEach { name ->
-                FilterChip(selected = view == name, onClick = { view = name }, label = { Text(name) }, shape = CircleShape)
+                FilterChip(
+                    selected = view == name,
+                    onClick = { view = name },
+                    label = {
+                        Text(
+                            name,
+                            modifier = Modifier.fillMaxWidth(),
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                        )
+                    },
+                    shape = CircleShape,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }
     val taskControls: @Composable () -> Unit = {
         pills()
-        if (options.books) ReadingSummary(entries, Modifier.padding(bottom = 8.dp)) { view = "Books" }
+        if (options.books) ReadingSummary(entries, Modifier.padding(bottom = if (options.movies) 8.dp else 0.dp)) { view = "Books" }
         if (options.movies) TextButton(
             onClick = { view = "Movies" },
-            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            modifier = Modifier.fillMaxWidth(),
         ) { Text("🎬 Movies · ${state.todos.count { it.title.startsWith(MOVIE_PREFIX) && it.completedAt == null }} unwatched ›") }
     }
     Box(Modifier.fillMaxSize()) {
-        holder.SaveableStateProvider(view) {
-            key(view) {
-                when (view) {
-                    "Books" -> BookList(
-                        entries = entries,
-                        model = viewModel,
-                        modifier = Modifier.fillMaxSize(),
-                        viewControls = pills,
-                        onPreviousTab = onNotes,
-                        jumpToOpenRequest = jumpToOpenRequest,
-                    )
-                    "Movies" -> TodoScreen(
-                        state = state,
-                        viewModel = viewModel,
-                        snackbar = snackbar,
-                        onNotes = onNotes,
-                        workspaceSettings = workspaceSettings,
-                        onSwitchWorkspace = onSwitchWorkspace,
-                        jumpToOpenRequest = jumpToOpenRequest,
-                        movieMode = true,
-                        includeMovies = options.inlineMovies,
-                        inlineBooks = emptyList(),
-                        showRecentCompleted = options.recentCompleted,
-                        viewControls = pills,
-                    )
-                    else -> TodoScreen(
-                        state = state,
-                        viewModel = viewModel,
-                        snackbar = snackbar,
-                        onNotes = onNotes,
-                        workspaceSettings = workspaceSettings,
-                        onSwitchWorkspace = onSwitchWorkspace,
-                        jumpToOpenRequest = jumpToOpenRequest,
-                        movieMode = false,
-                        includeMovies = options.inlineMovies,
-                        inlineBooks = if (options.inlineBooks) entries.filter { it.book?.status != "finished" } else emptyList(),
-                        showRecentCompleted = options.recentCompleted,
-                        viewControls = taskControls,
-                    )
-                }
+        // Keying without SaveableStateHolder resets scroll position whenever leaving a sub-tab.
+        key(view) {
+            when (view) {
+                "Books" -> BookList(
+                    entries = entries,
+                    model = viewModel,
+                    modifier = Modifier.fillMaxSize(),
+                    viewControls = pills,
+                    onPreviousTab = onNotes,
+                    jumpToOpenRequest = jumpToOpenRequest,
+                )
+                "Movies" -> TodoScreen(
+                    state = state,
+                    viewModel = viewModel,
+                    snackbar = snackbar,
+                    onNotes = onNotes,
+                    workspaceSettings = workspaceSettings,
+                    onSwitchWorkspace = onSwitchWorkspace,
+                    jumpToOpenRequest = jumpToOpenRequest,
+                    movieMode = true,
+                    includeMovies = options.inlineMovies,
+                    inlineBooks = emptyList(),
+                    showRecentCompleted = options.recentCompleted,
+                    viewControls = pills,
+                )
+                else -> TodoScreen(
+                    state = state,
+                    viewModel = viewModel,
+                    snackbar = snackbar,
+                    onNotes = onNotes,
+                    workspaceSettings = workspaceSettings,
+                    onSwitchWorkspace = onSwitchWorkspace,
+                    jumpToOpenRequest = jumpToOpenRequest,
+                    movieMode = false,
+                    includeMovies = options.inlineMovies,
+                    inlineBooks = if (options.inlineBooks) entries.filter { it.book?.status != "finished" } else emptyList(),
+                    showRecentCompleted = options.recentCompleted,
+                    viewControls = taskControls,
+                )
             }
         }
     }
@@ -710,12 +717,20 @@ fun ReadingListDialog(entries: List<ReadingEntry>, model: PlainNotesViewModel, c
 @Composable
 fun InlineReadingCards(entries: List<ReadingEntry>, model: PlainNotesViewModel) {
     var editing by remember { mutableStateOf<ReadingEntry?>(null) }
+    var progressEditing by remember { mutableStateOf<ReadingEntry?>(null) }
     Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Books", style = MaterialTheme.typography.titleSmall)
         val reading = readingOrder(entries)
         (reading + entries.filter { it.book?.status != "reading" }).forEach { entry ->
-            key(entry.note.documentUri.toString()) { ReadingCard(entry) { editing = entry } }
+            key(entry.note.documentUri.toString()) {
+                ReadingCard(
+                    entry = entry,
+                    onQuickProgress = if (entry.book != null) ({ progressEditing = entry }) else null,
+                    open = { editing = entry },
+                )
+            }
         }
     }
+    progressEditing?.let { BookProgressDialog(it, model) { progressEditing = null } }
     editing?.let { BookEditDialog(it, model) { editing = null } }
 }
