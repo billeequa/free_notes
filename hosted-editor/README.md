@@ -1,10 +1,12 @@
 # JNotes hosted editor
 
+**Status:** Hosted editing is deployed to production as of JNotes 1.14.0. Personal use must go through `https://j4notes.pages.dev/` and its JNotes MCP connector; no staging website or staging connector is required. The original public hosted-staging website is retired from personal use. The staging instructions below are retained only for isolated, disposable developer acceptance tests, not for accessing a real owner account. See [the ChatGPT integration guide](../docs/web-sync/chatgpt-todo.md) for current user-facing behavior.
+
 The Personal website keeps its existing OAuth and MCP endpoint. The Supabase Edge Function checks OAuth and chat binding, seals search titles and task projections, and signs a bounded request to this Worker. The Worker holds the RSA private key and uses a restricted Postgres login through Hyperdrive. The only persistent copy of note plaintext is the owner's existing device copy. Supabase stores the ordinary vault ciphertext and a separate wrapper for each current enabled head.
 
 A Worker runtime compromise can expose its software key. Treat the Cloudflare account, deploy role, GitHub workflow credentials, and the Edge signing key as separate trust boundaries. A stolen Worker key plus old wrappers from backups may expose retained revisions. Owner disable revokes live access and removes the current wrapper. Local notes and the vault password and recovery code remain usable if the Worker or its keys disappear.
 
-## Staging
+## Disposable developer staging (historical setup)
 
 - Prepare a disposable Supabase project with its own Personal Pages host, one test owner and generated documents. Never transfer a real owner's export to staging.
 - Apply the existing migrations followed by the hosted migrations with the capability row disabled. Provision a restricted Postgres login with only `jnotes_hosted_editor` membership. The role can execute only the hosted decision and nonce RPCs and needs no application table privileges. Configure a short session/statement timeout and leave bind parameter logging off. Do not grant the login the `postgres` or `service_role` role.
@@ -15,7 +17,7 @@ A Worker runtime compromise can expose its software key. Treat the Cloudflare ac
 - Set the public recipient fields in `jnotes_private.hosted_note_config` using the reviewed `recipient.json`, leaving `enabled=false` until the Worker, Edge and updated clients are available. Use separate account credentials, audiences, keys, bindings and data for staging and production.
 - Enable only on the disposable owner and run the spec's actual ChatGPT and device tests. Verify logs, note history, readback while devices are offline, revocation and phone convergence. Test a competing unsynced draft and export/restore with the Worker unavailable.
 
-No secret belongs in a command argument, GitHub, a staged Pages bundle, an APK, a database query result returned to ChatGPT, or a chat message. No production rollout has been performed by the sample configuration. Record provider plan, costs and backups in the deployment record before running production. See [Workers secrets](https://developers.cloudflare.com/workers/configuration/secrets/) and [Hyperdrive / Supabase](https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/postgres-database-providers/supabase/).
+No secret belongs in a command argument, GitHub, a staged Pages bundle, an APK, a database query result returned to ChatGPT, or a chat message. The sample configuration does not itself perform a production rollout; the actual production deployment is live. Record provider plan, costs and backups in the deployment record before running production. See [Workers secrets](https://developers.cloudflare.com/workers/configuration/secrets/) and [Hyperdrive / Supabase](https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/postgres-database-providers/supabase/).
 
 ## Update and rollback
 
