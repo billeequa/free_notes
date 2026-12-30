@@ -223,8 +223,8 @@ class PlainNotesViewModel(application: Application, val workspace: Workspace = W
         }
     }
 
-    suspend fun createJournalNote(): EditableNote? = try {
-        val note = repository.createJournalNote()
+    suspend fun createJournalNote(date: LocalDate): EditableNote? = try {
+        val note = repository.createJournalNote(date)
         note
     } catch (error: CancellationException) {
         throw error

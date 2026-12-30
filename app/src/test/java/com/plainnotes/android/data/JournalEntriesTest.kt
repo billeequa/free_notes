@@ -1,12 +1,24 @@
 package com.plainnotes.android.data
 
 import java.time.LocalDate
+import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class JournalEntriesTest {
     private val date = LocalDate.parse("2026-10-04")
+
+    @Test fun `previous date offered before six only and handles calendar boundaries`() {
+        for (time in listOf("2027-01-01T00:00:00", "2027-01-01T05:59:59")) {
+            assertEquals(LocalDate.parse("2026-12-31"), JournalEntries.previousDateOption(LocalDateTime.parse(time)))
+        }
+        for (time in listOf("2027-01-01T06:00:00", "2027-01-01T23:59:59")) {
+            assertNull(JournalEntries.previousDateOption(LocalDateTime.parse(time)))
+        }
+        assertEquals(LocalDate.parse("2028-02-29"),
+            JournalEntries.previousDateOption(LocalDateTime.parse("2028-03-01T04:30")))
+    }
 
     @Test fun `new journals advance through Roman numerals and Double X titles`() {
         val titles = mutableListOf<String>()

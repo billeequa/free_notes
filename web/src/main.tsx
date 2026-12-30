@@ -12,6 +12,8 @@ type AuthMode =
   | "save-recovery";
 import { nextRepeatId } from "../../protocol/repeat";
 import { newPayload, type Payload } from "../../protocol/types";
+import { journalDateChoices, newJournalPayload } from "./journalDates";
+import { JournalDateDialog } from "./JournalDateDialog";
 import "./style.css";
 import { WorkspaceGlyph } from "./WorkspaceGlyph";
 import { resolveWorkspace, workspaceDestination } from "./workspace";
@@ -151,6 +153,8 @@ function App() {
   const [tab, setTab] = useState("task"),
     [version, update] = useState(0),
     [selected, setSelected] = useState<string | null>(null);
+  const [journalChoice, setJournalChoice] = useState<{ today: string; yesterday: string } | null>(null);
+  useEffect(() => { if (!ready) setJournalChoice(null); }, [ready]);
   const [documentListCollapsed, setDocumentListCollapsed] = useState(false);
   const [todoView, setTodoView] = useState<"tasks"|"books"|"movies">("tasks");
   const [readingPrefs, setReadingPrefs] = useState<ReadingPrefs>(()=>{try{return {...defaultReadingPrefs,...JSON.parse(localStorage.getItem("jnotes-reading-prefs")||"{}")}}catch{return defaultReadingPrefs}});
@@ -534,24 +538,22 @@ function App() {
     setHistory(null);
     return true;
   }
-  async function create(kind: "note" | "journal" | "task") {
+  async function create(kind: "note" | "journal" | "task", journalDate?: string) {
+    if (kind === "journal" && !journalDate) {
+      const dates = journalDateChoices();
+      if (dates.yesterday) {
+        setJournalChoice({ today: dates.today, yesterday: dates.yesterday });
+        return;
+      }
+      journalDate = dates.today;
+    }
     if (dirty && !(await save())) return;
-    const p = newPayload(kind === "note" || tab !== "task" ? kind : todoView === "books" ? "note" : "task");
+    const p = kind === "journal" ? newJournalPayload(journalDate!, [...cloud!.entries.values()]
+      .filter(e => e.payload.kind === "journal")
+      .map(e => e.payload.title))
+      : newPayload(kind === "note" || tab !== "task" ? kind : todoView === "books" ? "note" : "task");
     if(tab==="task" && todoView==="books"){p.title=BOOK_PREFIX; p.body=encodeBook(blankBook()); newBookFocus.current=p.id;}
     if(tab==="task" && todoView==="movies"){p.title=MOVIE_PREFIX;}
-    if (kind === "journal") {
-      let i = 1;
-      const titles = new Set(
-        [...cloud!.entries.values()]
-          .filter((e) => e.payload.kind === "journal")
-          .map((e) => e.payload.title),
-      );
-      const stem = p.title;
-      while (titles.has(p.title)) {
-        i++;
-        p.title = `${stem} ${roman(i)}`;
-      }
-    }
     selectEntry(p.id);
     setBase(undefined);
     edit(p);
@@ -964,6 +966,9 @@ function App() {
   return (
     <div className={`workspace${showWorkspaceSwitch ? " has-workspace-switch" : ""}`}
       style={{ "--nav-width": `${navWidth}px`, "--note-list-width": `${noteListPercent}%` } as React.CSSProperties}>
+      {journalChoice && <JournalDateDialog {...journalChoice}
+        onCancel={() => setJournalChoice(null)}
+        onChoose={date => { setJournalChoice(null); void create("journal", date); }} />}
       <aside ref={asideRef}>
         <div className="brand">
           <span>J</span> JNotes
@@ -1505,29 +1510,6 @@ function NavIcon({ name }: { name: "calendar" | "trash" | "panel" }) {
       <path d="M9 4v16m7-11-3 3 3 3" />
     </>}
   </svg>;
-}
-function roman(n: number): string {
-  let s = "";
-  for (const [v, t] of [
-    [1000, "M"],
-    [900, "CM"],
-    [500, "D"],
-    [400, "CD"],
-    [100, "C"],
-    [90, "XC"],
-    [50, "L"],
-    [40, "XL"],
-    [10, "X"],
-    [9, "IX"],
-    [5, "V"],
-    [4, "IV"],
-    [1, "I"],
-  ] as [number, string][])
-    while (n >= v) {
-      s += t;
-      n -= v;
-    }
-  return s;
 }
 createRoot(document.getElementById("root")!).render(<App />);
 

@@ -28,6 +28,16 @@ class JournalMetadataTest {
         assertEquals(body, parsed.body)
     }
 
+    @Test fun `backdated journal keeps chosen date and actual creation timestamp`() {
+        val created = OffsetDateTime.parse("2026-10-05T02:30:00-04:00")
+        val content = NoteTextContent("2026-10-04 II", created, created, body,
+            category = NoteCategory.JOURNAL, journalDate = date)
+        val parsed = roundTrip(content)
+        assertEquals(date, parsed.journalDate)
+        assertEquals(created.toLocalDateTime(), parsed.createdAt.toLocalDateTime())
+        assertEquals(content.title, parsed.title)
+    }
+
     @Test fun `moving either way preserves Double X flag date and text`() {
         val original = NoteTextContent("2026-10-04 Double X Day", now, now, body, NoteType.DOUBLE_X_DAY, date)
         for (category in listOf(NoteCategory.NOTES, NoteCategory.JOURNAL)) {

@@ -110,6 +110,8 @@ import com.plainnotes.android.data.BOOK_PREFIX
 import com.plainnotes.android.data.ReadingOptions
 import java.time.ZoneId
 import java.time.LocalDate
+import java.time.LocalDateTime
+import com.plainnotes.android.data.JournalEntries
 import com.plainnotes.android.ui.components.NoteBodyEditor
 import com.plainnotes.android.ui.components.NoteEditorFocusController
 import com.plainnotes.android.ui.theme.PlainNotesTheme
@@ -211,6 +213,26 @@ private fun PlainNotesAppContent(
     val pageCount by rememberUpdatedState(pages.size)
     // Deliberately start every new app composition on Notes; retain page state while navigating.
     val pagerState = remember { PagerState(currentPage = notesPage) { pageCount } }
+    // Capture the requested date even if the chooser stays open across 06:00.
+    var journalChoiceToday by rememberSaveable { mutableStateOf<String?>(null) }
+    var journalChoiceDoubleX by rememberSaveable { mutableStateOf(false) }
+    fun openJournalFor(date: LocalDate, doubleX: Boolean) {
+        scope.launch {
+            val note = if (doubleX) viewModel.openDoubleXNote(date) else viewModel.createJournalNote(date)
+            if (note != null) {
+                pagerState.scrollToPage(journalPage)
+                editorStartsInEditMode = !doubleX
+                editingNoteUri = note.documentUri.toString()
+            }
+        }
+    }
+    fun requestJournal(doubleX: Boolean = false) {
+        val now = LocalDateTime.now()
+        if (JournalEntries.previousDateOption(now) != null) {
+            journalChoiceDoubleX = doubleX
+            journalChoiceToday = now.toLocalDate().toString()
+        } else openJournalFor(now.toLocalDate(), doubleX)
+    }
     val folderPicker = rememberLauncherForActivityResult(OpenDocumentTree()) { uri ->
         uri?.let {
             screenStateHolder.removeState(AppScreen.Notes.name)
@@ -272,6 +294,22 @@ private fun PlainNotesAppContent(
             return@PlainNotesTheme
         }
 
+        if (!workMode && editingNoteUri == null) journalChoiceToday?.let { value ->
+            val today = LocalDate.parse(value)
+            val yesterday = today.minusDays(1)
+            val formatter = DateTimeFormatter.ofPattern("EEE, MMM d")
+            fun choose(date: LocalDate) {
+                journalChoiceToday = null
+                openJournalFor(date, journalChoiceDoubleX)
+            }
+            AlertDialog(
+                onDismissRequest = { journalChoiceToday = null },
+                title = { Text("Journal date") },
+                text = { Text("It's before 06:00. Mark this entry for yesterday (${yesterday.format(formatter)}) or today (${today.format(formatter)})?") },
+                confirmButton = { TextButton(onClick = { choose(yesterday) }) { Text("Yesterday") } },
+                dismissButton = { TextButton(onClick = { choose(today) }) { Text("Today") } },
+            )
+        }
         if (editingNoteUri != null) {
             NoteEditorRoute(
                 noteUri = editingNoteUri.orEmpty(),
@@ -319,23 +357,16 @@ private fun PlainNotesAppContent(
                     onOpenSettings = { currentScreenName = AppScreen.Settings.name },
                     workspaceSettings = workspaceSettings,
                     onSwitchWorkspace = onSwitchWorkspace,
-                    onOpenDoubleX = {
-                        scope.launch {
-                            val note = viewModel.openDoubleXNote()
-                            if (note != null) {
-                            pagerState.scrollToPage(journalPage)
-                            editorStartsInEditMode = false; editingNoteUri = note.documentUri.toString()
-                        }
-                        }
-                    },
+                    onOpenDoubleX = { requestJournal(doubleX = true) },
                     onOpenTodos = { scope.launch { pagerState.animateScrollToPage(todosPage) } },
                     onOpenNote = {
                         editorStartsInEditMode = false
                         editingNoteUri = it.documentUri.toString()
                     },
                     onCreateNote = {
-                        scope.launch {
-                            val created = if (page == journalPage) viewModel.createJournalNote() else viewModel.createNote()
+                        if (page == journalPage) requestJournal()
+                        else scope.launch {
+                            val created = viewModel.createNote()
                             editorStartsInEditMode = true
                             editingNoteUri = created?.documentUri?.toString()
                         }
@@ -503,7 +534,7 @@ private fun NotesHomeScreen(
                 containerColor = MaterialTheme.colorScheme.secondary,
                 contentColor = MaterialTheme.colorScheme.onSecondary,
                 modifier = Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(start = 88.dp, bottom = 12.dp)
-                    .semantics { contentDescription = "Open today's Double X Day note" },
+                    .semantics { contentDescription = "Open Double X Day journal" },
             ) {
                 val stroke = MaterialTheme.colorScheme.onSecondary
                 Canvas(Modifier.size(30.dp)) {
