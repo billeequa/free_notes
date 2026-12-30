@@ -1,8 +1,13 @@
 package com.plainnotes.android.data
 
 import java.time.LocalDate
+import java.time.LocalDateTime
 
 object JournalEntries {
+    /** Before 06:00 local time, offer the previous calendar day, not 24 hours ago. */
+    fun previousDateOption(now: LocalDateTime): LocalDate? =
+        if (now.hour < 6) now.toLocalDate().minusDays(1) else null
+
     private val titlePattern = Regex("^(\\d{4}-\\d{2}-\\d{2})(?: ([IVXLCDM]+))?(?: Double X Day)?$")
     private val romanParts = listOf(1000 to "M", 900 to "CM", 500 to "D", 400 to "CD",
         100 to "C", 90 to "XC", 50 to "L", 40 to "XL", 10 to "X", 9 to "IX", 5 to "V", 4 to "IV", 1 to "I")

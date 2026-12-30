@@ -1140,3 +1140,14 @@ a { color: var(--green); }
   .task-content:not(.with-editor) .todo-packed.archive-expanded .packed-slot { grid-row-end:span var(--packed-rows,64); }
   .task-content:not(.with-editor) .todo-packed.archive-expanded .overview-archive { grid-column:1; }
 }
+
+.journal-date-dialog {
+  width: min(420px, calc(100vw - 2rem));
+  padding: 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+}
+.journal-date-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+.journal-date-actions { display: flex; flex-wrap: wrap; gap: .5rem; }

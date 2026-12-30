@@ -200,12 +200,12 @@ class NotesRepository(private val context: Context, val workspace: Workspace = W
         }
     }
 
-    suspend fun createJournalNote(): EditableNote = withContext(Dispatchers.IO) {
+    suspend fun createJournalNote(date: LocalDate): EditableNote = withContext(Dispatchers.IO) {
         require(workspace == Workspace.PERSONAL) { "Journals belong to Personal mode." }
         storageMutex.withLock {
             val root = requireRootDirectory()
             ensureIndex(root)
-            createJournalFile(root, LocalDate.now(), index!!.snapshot().notes)
+            createJournalFile(root, date, index!!.snapshot().notes)
         }
     }
 
