@@ -36,6 +36,21 @@ final class JNotesTests: XCTestCase {
         XCTAssertThrowsError(try FileFormats.unescape("bad\\z"))
         XCTAssertThrowsError(try FileFormats.parseTasks(FileFormats.serializeTasks([p,p])))
     }
+    func testEarlyMorningJournalDateChoice() {
+        let zone = TimeZone(identifier: "America/Detroit")!
+        let parse = ISO8601DateFormatter()
+        let before = Journal.dateChoices(now: parse.date(from: "2027-01-01T10:59:59Z")!, timeZone: zone)
+        XCTAssertEqual(before.today, "2027-01-01")
+        XCTAssertEqual(before.yesterday, "2026-12-31")
+        let cutoff = Journal.dateChoices(now: parse.date(from: "2027-01-01T11:00:00Z")!, timeZone: zone)
+        XCTAssertNil(cutoff.yesterday)
+        let leap = Journal.dateChoices(now: parse.date(from: "2028-03-01T07:00:00Z")!, timeZone: zone)
+        XCTAssertEqual(leap.yesterday, "2028-02-29")
+        let journal = Journal.newEntry(day: before.yesterday!, existing: ["2026-12-31 Double X Day", "2026-12-31 III"])
+        XCTAssertEqual(journal.title, "2026-12-31 IV")
+        XCTAssertEqual(journal.journal_date, "2026-12-31")
+        XCTAssertEqual(FileFormats.parseNote(FileFormats.serializeNote(journal), filename: "note.txt", id: journal.id).journal_date, journal.journal_date)
+    }
     func testNotesPreserveWhitespaceAndEditableDoubleX() {
         var p = Payload.new(.journal, title: "2026-10-19")
         p.journal_date = "2026-10-19"; p.body = "\n  prose\n\n"; p.created_at = "2026-10-19T10:20:30Z"; p.modified_at = p.created_at

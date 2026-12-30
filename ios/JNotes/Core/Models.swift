@@ -143,6 +143,24 @@ enum Dates {
 }
 
 enum Journal {
+    static func dateChoices(now: Date = Date(), timeZone: TimeZone = .current) -> (today: String, yesterday: String?) {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let formatter = Dates.formatter("yyyy-MM-dd")
+        formatter.calendar = calendar
+        formatter.timeZone = timeZone
+        let today = formatter.string(from: now)
+        guard calendar.component(.hour, from: now) < 6,
+              let previous = calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: now))
+        else { return (today, nil) }
+        return (today, formatter.string(from: previous))
+    }
+    static func newEntry(day: String, existing: [String]) -> Payload {
+        var p = Payload.new(.journal, title: nextTitle(day, existing: existing))
+        p.journal_date = day
+        return p
+    }
+
     static let parts: [(Int, String)] = [(1000,"M"),(900,"CM"),(500,"D"),(400,"CD"),(100,"C"),(90,"XC"),(50,"L"),(40,"XL"),(10,"X"),(9,"IX"),(5,"V"),(4,"IV"),(1,"I")]
     static func roman(_ value: Int) -> String {
         var n = value, result = ""

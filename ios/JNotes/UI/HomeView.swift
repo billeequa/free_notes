@@ -84,6 +84,7 @@ struct DocumentList: View {
     @State private var rename: Payload?
     @State private var renameText = ""
     @State private var trash: Payload?
+    @State private var journalChoice: (today: String, yesterday: String)?
     private var palette: Palette { Palette(theme) }
     var body: some View {
         ScrollViewReader { proxy in
@@ -114,6 +115,11 @@ struct DocumentList: View {
                 Button(action: create) { Image(systemName: "plus").font(.title2).frame(width: 56, height: 56).background(palette.primary, in: RoundedRectangle(cornerRadius: 16)).foregroundStyle(palette.dark ? Color.black : Color.white) }.accessibilityLabel(kind == .journal ? "New journal entry" : "New note").padding(20)
             }
         }
+        .alert("Journal date", isPresented: Binding(get: { journalChoice != nil }, set: { if !$0 { journalChoice = nil } }), presenting: journalChoice) { dates in
+            Button("Yesterday · \(dates.yesterday)") { createEntry(day: dates.yesterday) }
+            Button("Today · \(dates.today)") { createEntry(day: dates.today) }
+            Button("Cancel", role: .cancel) { }
+        } message: { _ in Text("It's before 06:00. Which day should this entry be marked for?") }
         .alert("Rename note", isPresented: Binding(get: { rename != nil }, set: { if !$0 { rename = nil } })) {
             TextField("Title", text: $renameText)
             Button("Rename") { if var p = rename { p.title = renameText.replacingOccurrences(of: "\n", with: " "); store.perform { try store.save(p) } }; rename = nil }
@@ -130,8 +136,17 @@ struct DocumentList: View {
         Button("Move to trash", role: .destructive) { trash = p }
     }
     private func create() {
-        var p = Payload.new(kind)
-        if kind == .journal { p.title = Journal.nextTitle(p.journal_date!, existing: store.documents(.journal).map { $0.payload.title }) }
+        guard kind == .journal else { createEntry(); return }
+        let dates = Journal.dateChoices()
+        if let yesterday = dates.yesterday {
+            journalChoice = (dates.today, yesterday)
+        } else {
+            createEntry(day: dates.today)
+        }
+    }
+    private func createEntry(day: String? = nil) {
+        let p = day.map { Journal.newEntry(day: $0, existing: store.documents(.journal).map { $0.payload.title }) }
+            ?? Payload.new(kind)
         store.perform { try store.save(p); open(p, true) }
     }
 }
